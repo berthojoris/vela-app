@@ -58,3 +58,15 @@ it('keeps inactive terminal panes laid out without display:none and preserves DO
   expect(paneB.classList.contains('invisible')).toBe(false);
   expect(paneB.getAttribute('aria-hidden')).toBeNull();
 });
+
+it('renders the empty state without the Launch Claude Code button', () => {
+  render(
+    <Suspense fallback={null}>
+      <TerminalGrid onOpenCreateWorktree={() => {}} onOpenTerminalModal={() => {}} />
+    </Suspense>
+  );
+
+  expect(screen.getByText('No Active Terminals')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /New Terminal Tab/i })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Launch Claude Code/i })).toBeNull();
+});

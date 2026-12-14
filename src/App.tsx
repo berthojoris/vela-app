@@ -18,7 +18,7 @@ import { useWorktreeStore } from './stores/useWorktreeStore';
 import { useDiffStore } from './stores/useDiffStore';
 import { EditorWorkspace } from './components/editor/EditorWorkspace';
 import { useEditorStore } from './stores/useEditorStore';
-import { Files, Terminal, X } from 'lucide-react';
+import { Files, Terminal } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [isCreateWorktreeOpen, setIsCreateWorktreeOpen] = useState(false);
@@ -191,16 +191,6 @@ export const App: React.FC = () => {
             )}
             <div className="ml-auto flex items-center gap-0.5 mr-1 shrink-0">
               <IdeLauncherButtons />
-              <button
-                type="button"
-                onClick={() => setIsCloseAllModalOpen(true)}
-                disabled={sessionCount === 0 || isClosingAllTabs}
-                className="h-7 w-7 flex items-center justify-center rounded text-orca-muted hover:text-orca-rose hover:bg-orca-card transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                title={sessionCount === 0 ? 'No active terminal tabs to close' : 'Close all active terminal tabs'}
-                aria-label="Close all active terminal tabs"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           </div>
           <EditorWorkspace />
@@ -214,7 +204,11 @@ export const App: React.FC = () => {
             }
           >
             {/* Tab Navigation Bar with "+" Button & Split Toggles */}
-            <TabBar onOpenTerminalModal={() => handleOpenTerminalModal()} />
+            <TabBar
+              onOpenTerminalModal={() => handleOpenTerminalModal()}
+              onRequestCloseAllTabs={() => setIsCloseAllModalOpen(true)}
+              isClosingAllTabs={isClosingAllTabs}
+            />
 
             {/* Active Terminal Panes / Split Grid */}
             <div className="flex-1 relative overflow-hidden">

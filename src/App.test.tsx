@@ -18,7 +18,11 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock('./lib/tauriIpc', () => ({ tauriIpc: ipc }));
 vi.mock('./components/layout/TitleBar', () => ({ TitleBar: () => null }));
-vi.mock('./components/tabs/TabBar', () => ({ TabBar: () => null }));
+vi.mock('./components/tabs/TabBar', () => ({
+  TabBar: ({ onRequestCloseAllTabs }: { onRequestCloseAllTabs?: () => void }) => (
+    <button type="button" aria-label="Close all active terminal tabs" onClick={() => onRequestCloseAllTabs?.()} />
+  ),
+}));
 vi.mock('./components/terminal/TerminalGrid', () => ({ TerminalGrid: () => null }));
 vi.mock('./components/layout/StatusBar', () => ({ StatusBar: () => null }));
 vi.mock('./components/sidebar/WorktreeSidebar', () => ({ WorktreeSidebar: () => null }));

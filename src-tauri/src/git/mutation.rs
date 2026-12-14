@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 pub(super) static MUTATIONS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-pub(super) struct Mutation(String);
+pub(crate) struct Mutation(String);
 impl Mutation {
     pub(super) fn begin(path: &str) -> Result<Self, String> {
         let key = GitManager::normalize_path(path).to_lowercase();
@@ -20,7 +20,7 @@ impl Mutation {
     }
     /// All worktrees of one repository share a single key: the common Git directory.
     /// Falls back to the path itself when Git cannot resolve it; the write then fails on its own.
-    pub(super) fn repository(path: &str) -> Result<Self, String> {
+    pub(crate) fn repository(path: &str) -> Result<Self, String> {
         let common = GitManager::run(
             GitManager::git_cmd().args([
                 "-C",

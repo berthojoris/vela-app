@@ -5,7 +5,7 @@ import { useWorktreeStore } from '../../stores/useWorktreeStore';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useNoticeStore } from '../../stores/useNoticeStore';
 const XTermView = lazy(() => import('./XTermView').then((module) => ({ default: module.XTermView })));
-import { Terminal, Plus, Bot, GitBranch } from 'lucide-react';
+import { Terminal, Plus, GitBranch } from 'lucide-react';
 
 interface TerminalGridProps {
   onOpenCreateWorktree: () => void;
@@ -53,14 +53,6 @@ export const TerminalGrid: React.FC<TerminalGridProps> = ({
           >
             <Plus className="w-4 h-4" />
             <span>New Terminal Tab (Ctrl+T)</span>
-          </button>
-
-          <button
-            onClick={() => onOpenTerminalModal('agent-claude')}
-            className="h-9 px-4 rounded-md bg-orca-card hover:bg-orca-hover border border-orca-border text-orca-text text-xs font-medium flex items-center gap-2 transition-all"
-          >
-            <Bot className="w-4 h-4 text-orca-emerald" />
-            <span>Launch Claude Code</span>
           </button>
 
           {repoPath && (

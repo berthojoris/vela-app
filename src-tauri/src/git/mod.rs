@@ -1,4 +1,4 @@
 mod changes;
-mod mutation;
+pub(crate) mod mutation;
 mod parsing;
 pub mod worktree;

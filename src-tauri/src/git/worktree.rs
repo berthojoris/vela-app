@@ -77,7 +77,7 @@ impl GitManager {
         }
         path
     }
-    pub(super) fn directory(path: &str) -> Result<String, String> {
+    pub(crate) fn directory(path: &str) -> Result<String, String> {
         let path = Self::normalize_path(path);
         if path.is_empty() || !Path::new(&path).is_dir() {
             return Err(format!(

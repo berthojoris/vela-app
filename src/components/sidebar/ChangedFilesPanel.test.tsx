@@ -3,13 +3,20 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import { deferred, file } from '../../test/helpers';
 import { WorktreeChanges } from '../../types';
-const ipc = vi.hoisted(() => ({ getWorktreeChanges: vi.fn(), getWorktreeDiff: vi.fn() }));
+const ipc = vi.hoisted(() => ({
+  getWorktreeChanges: vi.fn(),
+  getWorktreeDiff: vi.fn(),
+  pushToRepo: vi.fn(),
+  onPushToRepoStatus: vi.fn(() => Promise.resolve(() => {})),
+}));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 import { ChangedFilesPanel, describeStatus } from './ChangedFilesPanel';
 import { useDiffStore } from '../../stores/useDiffStore';
 
 beforeEach(() => {
   ipc.getWorktreeChanges.mockReset();
+  ipc.pushToRepo.mockReset();
+  ipc.onPushToRepoStatus.mockClear();
 });
 it('lists changed files with their directory and line counts', async () => {
   ipc.getWorktreeChanges.mockResolvedValue({
@@ -105,4 +112,51 @@ it('maps porcelain status codes to single-letter badges', () => {
   expect(describeStatus('R').letter).toBe('R');
   expect(describeStatus(' D').letter).toBe('D');
   expect(describeStatus('MM').letter).toBe('M');
+});
+
+it('pushes changes via opencode and refreshes changed files on success', async () => {
+  ipc.getWorktreeChanges
+    .mockResolvedValueOnce({
+      total: 1,
+      files: [{ path: 'src/app.ts', status: 'M', additions: 2, deletions: 1 }],
+    })
+    .mockResolvedValueOnce({ total: 0, files: [] });
+  ipc.pushToRepo.mockResolvedValue({
+    commit_message: 'feat: add push to repo action',
+    branch: 'feature/push',
+    output: 'Pushed to origin/feature/push',
+  });
+
+  render(<ChangedFilesPanel worktreePath="C:/push-ok" branch="feature/push" refreshKey={1} autoRefresh />);
+  expect(await screen.findByText('app.ts')).toBeTruthy();
+
+  const pushButton = screen.getByRole('button', { name: 'Push To Repo' });
+  expect((pushButton as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(pushButton);
+
+  expect(await screen.findByText('Pushed to feature/push')).toBeTruthy();
+  expect(screen.getByText('feat: add push to repo action')).toBeTruthy();
+  expect(ipc.pushToRepo).toHaveBeenCalledWith('C:/push-ok');
+  expect(ipc.getWorktreeChanges).toHaveBeenCalledTimes(2);
+});
+
+it('disables Push To Repo when working tree is clean and shows errors on failure', async () => {
+  ipc.getWorktreeChanges.mockResolvedValueOnce({ total: 0, files: [] });
+  const cleanView = render(<ChangedFilesPanel worktreePath="C:/clean-repo" branch="main" refreshKey={1} autoRefresh />);
+  expect(await screen.findByText(/working tree clean/)).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Push To Repo' }) as HTMLButtonElement).disabled).toBe(true);
+  cleanView.unmount();
+
+  ipc.getWorktreeChanges.mockResolvedValueOnce({
+    total: 1,
+    files: [{ path: 'dirty.ts', status: 'M', additions: 1, deletions: 0 }],
+  });
+  ipc.pushToRepo.mockRejectedValueOnce(new Error('opencode run failed: auth required'));
+
+  render(<ChangedFilesPanel worktreePath="C:/fail-repo" branch="main" refreshKey={1} autoRefresh />);
+  expect(await screen.findByText('dirty.ts')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Push To Repo' }));
+
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getByText(/opencode run failed: auth required/)).toBeTruthy();
 });

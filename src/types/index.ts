@@ -83,3 +83,14 @@ export interface TextFile {
   line_ending: string;
   has_bom: boolean;
 }
+
+export interface PushToRepoResult {
+  commit_message: string;
+  branch: string;
+  output: string;
+}
+
+export interface PushToRepoStatusEvent {
+  worktreePath: string;
+  stage: 'generating' | 'pushing';
+}

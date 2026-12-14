@@ -10,9 +10,15 @@ import { CloseTerminalModal } from '../modals/CloseTerminalModal';
 
 interface TabBarProps {
   onOpenTerminalModal: () => void;
+  onRequestCloseAllTabs?: () => void;
+  isClosingAllTabs?: boolean;
 }
 
-export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
+export const TabBar: React.FC<TabBarProps> = ({
+  onOpenTerminalModal,
+  onRequestCloseAllTabs,
+  isClosingAllTabs = false,
+}) => {
   const {
     sessions,
     activeSessionId,
@@ -207,7 +213,7 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
                 draggedId === session.id ? 'opacity-40' : ''
               } ${
                 isActive
-                  ? 'bg-orca-card border-orca-borderLight text-white font-medium'
+                  ? 'bg-orca-emerald/15 border-orca-emerald/45 text-emerald-100 font-medium'
                   : isSecondary
                     ? 'bg-orca-dark/60 border-orca-accent/40 text-orca-text'
                     : 'bg-transparent border-transparent text-orca-muted hover:text-orca-text hover:bg-orca-hover'
@@ -262,6 +268,17 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
 
       {/* Right: Split Screen Controls */}
       <div className="flex items-center gap-1 border-l border-orca-border pl-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => onRequestCloseAllTabs?.()}
+          disabled={sessions.length === 0 || isClosingAllTabs}
+          className="w-7 h-7 flex items-center justify-center rounded border border-orca-rose text-orca-rose hover:bg-orca-rose/15 transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          title={sessions.length === 0 ? 'No active terminal tabs to close' : 'Close all active terminal tabs'}
+          aria-label="Close all active terminal tabs"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+
         <button
           onClick={() => setSplitMode('none')}
           className={`w-7 h-7 flex items-center justify-center rounded border transition-colors ${

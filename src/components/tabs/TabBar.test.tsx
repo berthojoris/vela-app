@@ -149,3 +149,43 @@ it('supports line-mode wheel events and ignores non-overflowing or horizontal-do
   expect(horizontalEvent.defaultPrevented).toBe(false);
   expect(strip.scrollLeft).toBe(48);
 });
+
+it('highlights the active tab with soft green styling', () => {
+  useTerminalStore.setState({
+    sessions: [session('alpha'), session('beta')],
+    activeSessionId: 'alpha',
+    primarySessionId: 'alpha',
+  });
+  openTabBar();
+
+  const alphaTab = screen.getByText('alpha').closest('[draggable]')!;
+  const betaTab = screen.getByText('beta').closest('[draggable]')!;
+
+  expect(alphaTab.className).toContain('bg-orca-emerald/15');
+  expect(alphaTab.className).toContain('border-orca-emerald/45');
+  expect(betaTab.className).not.toContain('bg-orca-emerald/15');
+});
+
+it('renders Close all button at the far left of split controls with a red border', () => {
+  const onRequestCloseAllTabs = vi.fn();
+  render(<TabBar onOpenTerminalModal={() => {}} onRequestCloseAllTabs={onRequestCloseAllTabs} />);
+
+  const closeAllButton = screen.getByRole('button', { name: 'Close all active terminal tabs' });
+  const singlePaneButton = screen.getByTitle('Single Pane');
+  const controlsGroup = singlePaneButton.parentElement!;
+
+  expect(controlsGroup.firstElementChild).toBe(closeAllButton);
+  expect(closeAllButton.className).toContain('border-orca-rose');
+  expect(closeAllButton.hasAttribute('disabled')).toBe(false);
+
+  fireEvent.click(closeAllButton);
+  expect(onRequestCloseAllTabs).toHaveBeenCalledTimes(1);
+});
+
+it('disables Close all button when there are no active sessions', () => {
+  useTerminalStore.setState({ sessions: [], activeSessionId: null, primarySessionId: null });
+  openTabBar();
+
+  const closeAllButton = screen.getByRole('button', { name: 'Close all active terminal tabs' });
+  expect(closeAllButton.hasAttribute('disabled')).toBe(true);
+});

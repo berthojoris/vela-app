@@ -14,10 +14,12 @@ pub mod process;
 mod process_job;
 pub mod pty;
 
+use agent::opencode::push_to_repo_with_opencode;
 use agent::supervisor::AgentSupervisor;
 use git::worktree::GitManager;
 use models::{
-    AgentType, FileDiff, GitBranch, GitWorktree, ShellProfile, TerminalSession, WorktreeChanges,
+    AgentType, FileDiff, GitBranch, GitWorktree, PushToRepoResult, ShellProfile, TerminalSession,
+    WorktreeChanges,
 };
 use models::{DirectoryListing, TextFile};
 use pty::manager::PtyManager;
@@ -303,6 +305,25 @@ async fn commit_worktree(worktree_path: String, message: String) -> Result<Strin
     tokio::task::spawn_blocking(move || GitManager::commit_worktree(&worktree_path, &message))
         .await
         .map_err(|e| format!("Task execution error: {}", e))?
+}
+
+#[tauri::command]
+async fn push_to_repo(app: AppHandle, worktree_path: String) -> Result<PushToRepoResult, String> {
+    let event_path = worktree_path.clone();
+    tokio::task::spawn_blocking(move || {
+        use tauri::Emitter;
+        push_to_repo_with_opencode(&worktree_path, |stage| {
+            let _ = app.emit(
+                "push-to-repo-status",
+                serde_json::json!({
+                    "worktreePath": event_path,
+                    "stage": stage,
+                }),
+            );
+        })
+    })
+    .await
+    .map_err(|e| format!("Task execution error: {}", e))?
 }
 
 #[tauri::command]
@@ -596,6 +617,7 @@ pub fn run() {
             get_worktree_diff,
             get_worktree_changes,
             commit_worktree,
+            push_to_repo,
             rollback_worktree_file,
             reset_worktree,
             get_shell_profiles,

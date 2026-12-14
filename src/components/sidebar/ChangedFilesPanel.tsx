@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, FileDiff as FileDiffIcon, Loader2, RefreshCw } from 'lucide-react';
-import { ChangedFile, WorktreeChanges } from '../../types';
+import { ArrowUpFromLine, CheckCircle2, FileDiff as FileDiffIcon, Loader2, RefreshCw, X } from 'lucide-react';
+import { ChangedFile, PushToRepoResult, WorktreeChanges } from '../../types';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { errorMessage } from '../../lib/errors';
 import { useDiffStore } from '../../stores/useDiffStore';
+import { useWorktreeStore } from '../../stores/useWorktreeStore';
 import { changeKey } from '../../lib/gitStatus';
 import { cacheChanges, getCachedChanges } from '../../lib/worktreeChangesCache';
 
@@ -41,6 +42,11 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
   const [changes, setChanges] = useState<WorktreeChanges | null>(() => getCachedChanges(worktreePath) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pushing, setPushing] = useState(false);
+  const [pushStage, setPushStage] = useState<'generating' | 'pushing' | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushSuccess, setPushSuccess] = useState<PushToRepoResult | null>(null);
+  const pushingRef = useRef(false);
   const request = useRef(0);
   const openDiffModal = useDiffStore((state) => state.openDiffModal);
 
@@ -66,6 +72,27 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
     setChanges(getCachedChanges(worktreePath) ?? null);
     setError(null);
     setLoading(false);
+    setPushError(null);
+    setPushSuccess(null);
+  }, [worktreePath]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void tauriIpc
+      .onPushToRepoStatus?.((event) => {
+        if (active && event.worktreePath === worktreePath) {
+          setPushStage(event.stage);
+        }
+      })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [worktreePath]);
 
   // Opening or switching worktrees loads only while the auto-check is ON; a status-checked
@@ -99,12 +126,104 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
   const total = changes?.total ?? 0;
   const additions = files.reduce((sum, f) => sum + f.additions, 0);
   const deletions = files.reduce((sum, f) => sum + f.deletions, 0);
+  const noChanges = changes !== null && total === 0;
+
+  const handlePushToRepo = async () => {
+    if (pushingRef.current || noChanges) return;
+    pushingRef.current = true;
+    setPushing(true);
+    setPushStage('generating');
+    setPushError(null);
+    setPushSuccess(null);
+    try {
+      const result = await tauriIpc.pushToRepo(worktreePath);
+      setPushSuccess(result);
+      await load();
+      await useWorktreeStore.getState().refreshWorktrees?.();
+    } catch (err) {
+      setPushError(errorMessage(err, 'Failed to commit and push changes.'));
+    } finally {
+      pushingRef.current = false;
+      setPushing(false);
+      setPushStage(null);
+    }
+  };
+
+  const pushLabel = !pushing ? 'Push To Repo' : pushStage === 'pushing' ? 'Pushing via ACP…' : 'Generating commit…';
 
   return (
     <section
       className="flex-1 min-h-0 flex flex-col border-t border-orca-border"
       aria-label={`Changed files on ${branch}`}
     >
+      <div className="px-2.5 py-2 border-b border-orca-border/60 shrink-0 space-y-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            void handlePushToRepo();
+          }}
+          disabled={pushing || noChanges}
+          className="w-full h-7 px-2.5 rounded border border-orca-accent/40 bg-orca-accent/15 hover:bg-orca-accent/25 text-white text-[11px] font-medium flex items-center justify-between gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+          title={
+            noChanges
+              ? 'No changes to commit and push'
+              : `Generate commit message with opencode run and push to ${branch} via opencode acp`
+          }
+          aria-label="Push To Repo"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            {pushing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-orca-accent shrink-0" />
+            ) : (
+              <ArrowUpFromLine className="w-3.5 h-3.5 text-orca-accent shrink-0" />
+            )}
+            <span className="truncate">{pushLabel}</span>
+          </span>
+          <span className="text-[9.5px] font-mono text-orca-muted bg-orca-darkest/80 border border-orca-border px-1.5 py-px rounded truncate max-w-[96px]">
+            {branch}
+          </span>
+        </button>
+
+        {pushError && (
+          <div
+            role="alert"
+            className="px-2 py-1.5 bg-red-950/40 border border-red-800/60 rounded text-red-300 text-[10.5px] leading-snug flex items-start justify-between gap-1.5"
+          >
+            <span className="break-words min-w-0">{pushError}</span>
+            <button
+              type="button"
+              onClick={() => setPushError(null)}
+              className="text-red-300/70 hover:text-red-200 shrink-0 cursor-pointer"
+              aria-label="Dismiss push error"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
+        {pushSuccess && (
+          <div
+            role="status"
+            className="px-2 py-1.5 bg-orca-emerald/10 border border-orca-emerald/35 rounded text-orca-emerald text-[10.5px] leading-snug flex items-start justify-between gap-1.5"
+          >
+            <div className="min-w-0">
+              <div className="font-medium">Pushed to {pushSuccess.branch}</div>
+              <div className="text-[10px] font-mono text-orca-text/90 truncate" title={pushSuccess.commit_message}>
+                {pushSuccess.commit_message}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPushSuccess(null)}
+              className="text-orca-emerald/70 hover:text-orca-emerald shrink-0 cursor-pointer"
+              aria-label="Dismiss push notice"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="h-8 px-3 flex items-center justify-between gap-1.5 shrink-0 border-b border-orca-border/60">
         <div className="flex items-center gap-1.5 min-w-0">
           <FileDiffIcon className="w-3.5 h-3.5 text-orca-emerald shrink-0" />

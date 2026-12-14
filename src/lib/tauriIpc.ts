@@ -10,6 +10,8 @@ import {
   FileDiff,
   GitBranch,
   GitWorktree,
+  PushToRepoResult,
+  PushToRepoStatusEvent,
   ShellProfile,
   TerminalSession,
   WorktreeChanges,
@@ -195,6 +197,22 @@ export const tauriIpc = {
   async commitWorktree(worktreePath: string, message: string): Promise<string> {
     if (!isTauri()) return 'Committed (mock)';
     return await invoke<string>('commit_worktree', { worktreePath, message });
+  },
+
+  async pushToRepo(worktreePath: string): Promise<PushToRepoResult> {
+    if (!isTauri()) {
+      return {
+        commit_message: 'chore: update workspace changes',
+        branch: 'main',
+        output: 'Committed and pushed to main (mock)',
+      };
+    }
+    return await invoke<PushToRepoResult>('push_to_repo', { worktreePath });
+  },
+
+  onPushToRepoStatus(callback: (event: PushToRepoStatusEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return Promise.resolve(() => {});
+    return listen<PushToRepoStatusEvent>('push-to-repo-status', (event) => callback(event.payload));
   },
 
   async rollbackWorktreeFile(worktreePath: string, filePath: string): Promise<void> {

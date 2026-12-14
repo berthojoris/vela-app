@@ -105,6 +105,13 @@ pub struct ShellProfile {
     pub agent_type: Option<AgentType>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct PushToRepoResult {
+    pub commit_message: String,
+    pub branch: String,
+    pub output: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
