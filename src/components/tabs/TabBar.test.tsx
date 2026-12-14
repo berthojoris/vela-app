@@ -82,3 +82,12 @@ it('closes a session whose process already exited without asking', async () => {
   await waitFor(() => expect(useTerminalStore.getState().sessions).toHaveLength(0));
   expect(ipc.killTerminal).not.toHaveBeenCalled();
 });
+
+it('keeps the tab strip horizontally scrollable without vertical overflow', () => {
+  openTabBar();
+
+  const strip = screen.getByTestId('terminal-tab-strip');
+  expect(strip.className).toContain('overflow-x-auto');
+  expect(strip.className).toContain('overflow-y-hidden');
+  expect(strip.parentElement?.className).toContain('h-11');
+});

@@ -143,9 +143,12 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
   };
 
   return (
-    <div className="h-9 shrink-0 bg-orca-darker border-b border-orca-border flex items-center justify-between px-2 gap-2 select-none">
+    <div className="h-11 shrink-0 bg-orca-darker border-b border-orca-border flex items-center justify-between px-2 gap-2 select-none">
       {/* Left: Scrollable Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto flex-1 no-scrollbar h-full py-1">
+      <div
+        data-testid="terminal-tab-strip"
+        className="flex items-center gap-1 overflow-x-auto overflow-y-hidden min-w-0 flex-1 h-full py-1"
+      >
         {sessions.map((session) => {
           const isActive = session.id === activeSessionId;
           const isSecondary = session.id === secondarySessionId;

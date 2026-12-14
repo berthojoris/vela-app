@@ -146,4 +146,55 @@ describe('safe launch defaults', () => {
     await pending;
     expect(store.getState().sessions).toHaveLength(5);
   });
+  it('closes all sessions, waits for every running kill, and resets split state', async () => {
+    const d1 = deferred<void>();
+    const d2 = deferred<void>();
+    ipc.killTerminal.mockReturnValueOnce(d1.promise).mockReturnValueOnce(d2.promise);
+    store.setState({
+      sessions: [session('a'), { ...session('b'), exited: true }, session('c')],
+      activeSessionId: 'a',
+      primarySessionId: 'a',
+      secondarySessionId: 'c',
+      splitMode: 'vertical',
+    });
+
+    let settled = false;
+    const pending = store
+      .getState()
+      .closeAllSessions()
+      .then(() => {
+        settled = true;
+      });
+
+    expect(ipc.killTerminal).toHaveBeenCalledTimes(2);
+    expect(ipc.killTerminal).toHaveBeenCalledWith('a');
+    expect(ipc.killTerminal).toHaveBeenCalledWith('c');
+    expect(settled).toBe(false);
+
+    d1.resolve(undefined);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(store.getState().sessions).toHaveLength(3);
+
+    d2.resolve(undefined);
+    await pending;
+    expect(settled).toBe(true);
+    expect(store.getState().sessions).toHaveLength(0);
+    expect(store.getState().activeSessionId).toBeNull();
+    expect(store.getState().primarySessionId).toBeNull();
+    expect(store.getState().secondarySessionId).toBeNull();
+    expect(store.getState().splitMode).toBe('none');
+  });
+  it('retains only sessions that fail to terminate during closeAllSessions', async () => {
+    ipc.killTerminal.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('taskkill failed'));
+    store.setState({
+      sessions: [session('a'), session('b')],
+      activeSessionId: 'a',
+      primarySessionId: 'a',
+    });
+
+    await expect(store.getState().closeAllSessions()).rejects.toThrow('taskkill failed');
+    expect(store.getState().sessions.map((s) => s.id)).toEqual(['b']);
+    expect(store.getState().activeSessionId).toBe('b');
+  });
 });

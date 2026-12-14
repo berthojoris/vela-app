@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { AgentType, ShellProfile, TerminalSession } from '../types';
 import { tauriIpc } from '../lib/tauriIpc';
+import { errorMessage } from '../lib/errors';
 import { useNoticeStore } from './useNoticeStore';
 import { formatTabTitle } from '../lib/shellIntegration';
 
@@ -25,6 +26,7 @@ interface TerminalState {
     activate?: boolean;
   }) => Promise<TerminalSession>;
   closeSession: (id: string) => Promise<void>;
+  closeAllSessions: () => Promise<void>;
   markSessionExited: (id: string) => void;
   updateSessionCwd: (id: string, cwd: string) => void;
   setActiveSession: (id: string) => void;
@@ -133,6 +135,60 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
         splitMode: nextSecondary ? state.splitMode : 'none',
       };
     });
+  },
+
+  closeAllSessions: async () => {
+    const targets = get().sessions;
+    if (targets.length === 0) return;
+
+    const results = await Promise.allSettled(
+      targets.map(async (session) => {
+        if (!session.exited) {
+          await tauriIpc.killTerminal(session.id);
+        }
+        return session.id;
+      })
+    );
+
+    const closedIds = new Set<string>();
+    const failures: string[] = [];
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        closedIds.add(result.value);
+      } else {
+        failures.push(errorMessage(result.reason));
+      }
+    }
+
+    if (closedIds.size > 0) {
+      set((state) => {
+        const remaining = state.sessions.filter((s) => !closedIds.has(s.id));
+        const nextActiveId =
+          state.activeSessionId && remaining.some((s) => s.id === state.activeSessionId)
+            ? state.activeSessionId
+            : remaining.length > 0
+              ? remaining[remaining.length - 1].id
+              : null;
+        const nextPrimary =
+          state.primarySessionId && remaining.some((s) => s.id === state.primarySessionId)
+            ? state.primarySessionId
+            : nextActiveId;
+        const nextSecondary =
+          remaining.find((s) => s.id === state.secondarySessionId && s.id !== nextPrimary)?.id ?? null;
+
+        return {
+          sessions: remaining,
+          activeSessionId: nextActiveId,
+          primarySessionId: nextPrimary,
+          secondarySessionId: nextSecondary,
+          splitMode: nextSecondary ? state.splitMode : 'none',
+        };
+      });
+    }
+
+    if (failures.length > 0) {
+      throw new Error(failures.join('\n'));
+    }
   },
 
   updateSessionCwd: (id, cwd) => {

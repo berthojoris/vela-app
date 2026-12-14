@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { useWorktreeStore } from './stores/useWorktreeStore';
@@ -14,6 +14,7 @@ const ipc = vi.hoisted(() => ({
   listWorktrees: vi.fn(async () => []),
   readWorktreeBranches: vi.fn(async () => [] as (string | null)[]),
   detectIdes: vi.fn(async () => [] as string[]),
+  killTerminal: vi.fn(async (): Promise<void> => undefined),
 }));
 vi.mock('./lib/tauriIpc', () => ({ tauriIpc: ipc }));
 vi.mock('./components/layout/TitleBar', () => ({ TitleBar: () => null }));
@@ -174,4 +175,67 @@ it('keeps the terminal workspace laid out without display:none while viewing the
   expect(hiddenWorkspace!.classList.contains('invisible')).toBe(true);
   expect(hiddenWorkspace!.classList.contains('pointer-events-none')).toBe(true);
   expect(hiddenWorkspace!.hasAttribute('inert')).toBe(true);
+});
+
+it('confirms and waits for all active terminal tabs to close from the top-right close button', async () => {
+  let resolveKill!: () => void;
+  ipc.killTerminal.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveKill = resolve;
+      })
+  );
+  useWorktreeStore.setState(useWorktreeStore.getInitialState());
+  useDiffStore.setState(useDiffStore.getInitialState());
+  useEditorStore.setState(useEditorStore.getInitialState());
+  useTerminalStore.setState({
+    ...useTerminalStore.getInitialState(),
+    sessions: [
+      {
+        id: 'one',
+        title: 'One',
+        shell: 'cmd.exe',
+        cwd: 'C:/repo',
+        worktree_id: null,
+        cols: 80,
+        rows: 24,
+        pid: null,
+        is_agent: false,
+        agent_type: null,
+      },
+      {
+        id: 'two',
+        title: 'Two',
+        shell: 'cmd.exe',
+        cwd: 'C:/repo',
+        worktree_id: null,
+        cols: 80,
+        rows: 24,
+        pid: null,
+        is_agent: false,
+        agent_type: null,
+        exited: true,
+      },
+    ],
+    activeSessionId: 'one',
+    primarySessionId: 'one',
+  });
+
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close all active terminal tabs' }));
+  expect(screen.getByRole('dialog', { name: 'Close all active tabs?' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close all tabs' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Closing all tabs…' })).toBeTruthy());
+  expect(ipc.killTerminal).toHaveBeenCalledTimes(1);
+  expect(ipc.killTerminal).toHaveBeenCalledWith('one');
+  expect(useTerminalStore.getState().sessions).toHaveLength(2);
+
+  await act(async () => {
+    resolveKill();
+  });
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useTerminalStore.getState().sessions).toHaveLength(0);
 });

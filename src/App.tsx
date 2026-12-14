@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { TitleBar } from './components/layout/TitleBar';
 import { TabBar } from './components/tabs/TabBar';
 import { TerminalGrid } from './components/terminal/TerminalGrid';
@@ -9,6 +9,7 @@ import { WorktreeSidebar } from './components/sidebar/WorktreeSidebar';
 import { DiffViewerModal } from './components/diff/DiffViewerModal';
 import { CreateWorktreeModal } from './components/modals/CreateWorktreeModal';
 import { OpenTerminalModal } from './components/modals/OpenTerminalModal';
+import { CloseAllTabsModal } from './components/modals/CloseAllTabsModal';
 import { NoticeRegion } from './components/common/NoticeRegion';
 import { useNoticeStore } from './stores/useNoticeStore';
 import { tauriIpc } from './lib/tauriIpc';
@@ -17,12 +18,15 @@ import { useWorktreeStore } from './stores/useWorktreeStore';
 import { useDiffStore } from './stores/useDiffStore';
 import { EditorWorkspace } from './components/editor/EditorWorkspace';
 import { useEditorStore } from './stores/useEditorStore';
-import { Files, Terminal } from 'lucide-react';
+import { Files, Terminal, X } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [isCreateWorktreeOpen, setIsCreateWorktreeOpen] = useState(false);
   const [isOpenTerminalModalOpen, setIsOpenTerminalModalOpen] = useState(false);
   const [modalInitialProfileId, setModalInitialProfileId] = useState<string | undefined>(undefined);
+  const [isCloseAllModalOpen, setIsCloseAllModalOpen] = useState(false);
+  const [isClosingAllTabs, setIsClosingAllTabs] = useState(false);
+  const closingAllGuardRef = useRef(false);
   const fetchProfiles = useTerminalStore((state) => state.fetchProfiles);
   const sessionCount = useTerminalStore((state) => state.sessions.length);
   const activeSessionCwd = useTerminalStore(
@@ -46,6 +50,21 @@ export const App: React.FC = () => {
     setWorkspaceView('terminal');
     setModalInitialProfileId(profileId);
     setIsOpenTerminalModalOpen(true);
+  };
+
+  const handleConfirmCloseAllTabs = async () => {
+    if (closingAllGuardRef.current) return;
+    closingAllGuardRef.current = true;
+    setIsClosingAllTabs(true);
+    try {
+      await useTerminalStore.getState().closeAllSessions();
+    } catch (error) {
+      useNoticeStore.getState().report('Unable to close all terminal tabs', error);
+    } finally {
+      closingAllGuardRef.current = false;
+      setIsClosingAllTabs(false);
+      setIsCloseAllModalOpen(false);
+    }
   };
 
   useEffect(() => {
@@ -170,7 +189,19 @@ export const App: React.FC = () => {
                 Editor<span className="text-orca-muted">{editorDocumentCount}</span>
               </button>
             )}
-            <IdeLauncherButtons className="ml-auto mr-1" />
+            <div className="ml-auto flex items-center gap-0.5 mr-1 shrink-0">
+              <IdeLauncherButtons />
+              <button
+                type="button"
+                onClick={() => setIsCloseAllModalOpen(true)}
+                disabled={sessionCount === 0 || isClosingAllTabs}
+                className="h-7 w-7 flex items-center justify-center rounded text-orca-muted hover:text-orca-rose hover:bg-orca-card transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                title={sessionCount === 0 ? 'No active terminal tabs to close' : 'Close all active terminal tabs'}
+                aria-label="Close all active terminal tabs"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
           <EditorWorkspace />
           <div
@@ -211,6 +242,16 @@ export const App: React.FC = () => {
       />
       <CreateWorktreeModal isOpen={isCreateWorktreeOpen} onClose={() => setIsCreateWorktreeOpen(false)} />
       <DiffViewerModal />
+      {isCloseAllModalOpen && (
+        <CloseAllTabsModal
+          isOpen={isCloseAllModalOpen}
+          isClosing={isClosingAllTabs}
+          onCancel={() => {
+            if (!isClosingAllTabs) setIsCloseAllModalOpen(false);
+          }}
+          onConfirm={() => void handleConfirmCloseAllTabs()}
+        />
+      )}
     </div>
   );
 };

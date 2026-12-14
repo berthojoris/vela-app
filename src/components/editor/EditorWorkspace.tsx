@@ -155,7 +155,7 @@ export function EditorWorkspace() {
     <>
       <section aria-label="File editor" className={shown ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hidden'}>
         <div className="h-9 flex border-b border-orca-border bg-orca-darker shrink-0">
-          <div role="tablist" aria-label="Open files" className="flex-1 min-w-0 flex overflow-x-auto">
+          <div role="tablist" aria-label="Open files" className="flex-1 min-w-0 flex overflow-x-auto overflow-y-hidden">
             {documents.map((doc) => (
               <div
                 key={doc.id}
