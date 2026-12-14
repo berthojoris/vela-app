@@ -43,6 +43,7 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
   const [pendingCloseId, setPendingCloseId] = useState<string | null>(null);
   const [isClosing, setIsClosing] = useState(false);
   const closeGuardRef = useRef(false);
+  const tabStripRef = useRef<HTMLDivElement>(null);
   const pendingCloseSession = pendingCloseId
     ? (sessions.find((session) => session.id === pendingCloseId) ?? null)
     : null;
@@ -84,6 +85,30 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
       setPendingCloseId(null);
     }
   }, [pendingCloseId, handleCloseSession]);
+
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      const maxScroll = strip.scrollWidth - strip.clientWidth;
+      if (maxScroll <= 0 || e.deltaY === 0) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+
+      let delta = e.deltaY;
+      if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+        delta *= 16;
+      } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+        delta *= strip.clientWidth;
+      }
+
+      e.preventDefault();
+      strip.scrollLeft = Math.min(maxScroll, Math.max(0, strip.scrollLeft + delta));
+    };
+
+    strip.addEventListener('wheel', handleWheel, { passive: false });
+    return () => strip.removeEventListener('wheel', handleWheel);
+  }, []);
 
   // Global Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+1..9 shortcuts
   useEffect(() => {
@@ -146,6 +171,7 @@ export const TabBar: React.FC<TabBarProps> = ({ onOpenTerminalModal }) => {
     <div className="h-11 shrink-0 bg-orca-darker border-b border-orca-border flex items-center justify-between px-2 gap-2 select-none">
       {/* Left: Scrollable Tabs */}
       <div
+        ref={tabStripRef}
         data-testid="terminal-tab-strip"
         className="flex items-center gap-1 overflow-x-auto overflow-y-hidden min-w-0 flex-1 h-full py-1"
       >

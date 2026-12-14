@@ -91,3 +91,61 @@ it('keeps the tab strip horizontally scrollable without vertical overflow', () =
   expect(strip.className).toContain('overflow-y-hidden');
   expect(strip.parentElement?.className).toContain('h-11');
 });
+
+it('scrolls the tab strip right on wheel down and left on wheel up when overflowing', () => {
+  openTabBar();
+  const strip = screen.getByTestId('terminal-tab-strip');
+  Object.defineProperty(strip, 'scrollWidth', { value: 900, configurable: true });
+  Object.defineProperty(strip, 'clientWidth', { value: 300, configurable: true });
+
+  const downEvent = new WheelEvent('wheel', { deltaY: 120, cancelable: true });
+  strip.dispatchEvent(downEvent);
+  expect(downEvent.defaultPrevented).toBe(true);
+  expect(strip.scrollLeft).toBe(120);
+
+  const farDownEvent = new WheelEvent('wheel', { deltaY: 1000, cancelable: true });
+  strip.dispatchEvent(farDownEvent);
+  expect(strip.scrollLeft).toBe(600);
+
+  const upEvent = new WheelEvent('wheel', { deltaY: -150, cancelable: true });
+  strip.dispatchEvent(upEvent);
+  expect(upEvent.defaultPrevented).toBe(true);
+  expect(strip.scrollLeft).toBe(450);
+
+  const farUpEvent = new WheelEvent('wheel', { deltaY: -1000, cancelable: true });
+  strip.dispatchEvent(farUpEvent);
+  expect(strip.scrollLeft).toBe(0);
+});
+
+it('supports line-mode wheel events and ignores non-overflowing or horizontal-dominant wheel events', () => {
+  openTabBar();
+  const strip = screen.getByTestId('terminal-tab-strip');
+
+  // Non-overflowing strip should not intercept wheel events.
+  Object.defineProperty(strip, 'scrollWidth', { value: 300, configurable: true });
+  Object.defineProperty(strip, 'clientWidth', { value: 300, configurable: true });
+  const noOverflowEvent = new WheelEvent('wheel', { deltaY: 100, cancelable: true });
+  strip.dispatchEvent(noOverflowEvent);
+  expect(noOverflowEvent.defaultPrevented).toBe(false);
+  expect(strip.scrollLeft).toBe(0);
+
+  // Overflowing strip: line mode scales deltaY, horizontal-dominant is left to native scroll.
+  Object.defineProperty(strip, 'scrollWidth', { value: 900, configurable: true });
+  const lineEvent = new WheelEvent('wheel', {
+    deltaY: 3,
+    deltaMode: WheelEvent.DOM_DELTA_LINE,
+    cancelable: true,
+  });
+  strip.dispatchEvent(lineEvent);
+  expect(lineEvent.defaultPrevented).toBe(true);
+  expect(strip.scrollLeft).toBe(48);
+
+  const horizontalEvent = new WheelEvent('wheel', {
+    deltaX: 80,
+    deltaY: 10,
+    cancelable: true,
+  });
+  strip.dispatchEvent(horizontalEvent);
+  expect(horizontalEvent.defaultPrevented).toBe(false);
+  expect(strip.scrollLeft).toBe(48);
+});

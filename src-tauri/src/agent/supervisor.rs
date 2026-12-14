@@ -166,7 +166,9 @@ impl AgentSupervisor {
                 "agent-codex",
                 "Codex CLI",
                 "codex",
-                "",
+                // Inline mode keeps output in xterm's scrollback so the scroll
+                // indicator works; Codex's alternate screen has no scrollback.
+                "--no-alt-screen",
                 AgentHost::PowerShell,
                 AgentType::Codex,
             ),

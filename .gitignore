@@ -49,3 +49,6 @@ $RECYCLE.BIN/
 
 # Orca-RS Internal Worktrees Storage
 .worktrees/
+
+# Local OMC state
+.omc/
