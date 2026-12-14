@@ -4,6 +4,52 @@ use portable_pty::CommandBuilder;
 /// calls: see `configure_shell` for why module lookups are avoided.
 const POWERSHELL_INIT: &str = concat!(
     "try { if (-not ${alias:oc} -and -not ${function:oc}) { function global:oc { opencode @args } } } catch {}; ",
+    "try { if (-not ${alias:cekupdate} -and -not ${function:cekupdate}) { function global:cekupdate { ",
+    "npm outdated -g --depth=0; ",
+    "$v = $null; try { $v = (npm view @berthojoris/mcp-mysql-server version 2>$null) } catch {}; ",
+    "if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($v)) { $v = 'gagal cek' } else { $v = ([string]$v).Trim() }; ",
+    "Write-Output ('registry latest @berthojoris/mcp-mysql-server: ' + $v) } } } catch {}; ",
+    "try { if (-not ${alias:updatelib} -and -not ${function:updatelib}) { function global:updatelib { ",
+    "Write-Output ''; Write-Output '========================================'; ",
+    "Write-Output ' Updating global npm packages...'; Write-Output '========================================'; ",
+    "$failed = $false; $needNpm = $false; $mcpUpdated = $false; $pkgs = @(); ",
+    "$raw = @(npm outdated -g --depth=0 --json 2>&1); $status = $LASTEXITCODE; ",
+    "$text = (($raw | ForEach-Object { [string]$_ }) -join [Environment]::NewLine).Trim(); ",
+    "if ($status -gt 1) { Write-Output 'Gagal memeriksa npm outdated:'; Write-Output $text; return }; ",
+    "$obj = $null; try { if ([string]::IsNullOrWhiteSpace($text)) { $obj = [pscustomobject]@{} } else { $obj = $text | ConvertFrom-Json } } catch { $obj = $null }; ",
+    "if ($null -eq $obj -or $null -ne $obj.PSObject.Properties['error']) { ",
+    "Write-Output 'Output npm outdated tidak valid (cek koneksi/registry):'; Write-Output $text; return }; ",
+    "$names = @($obj.PSObject.Properties | ForEach-Object { $_.Name }); ",
+    "$needNpm = $names -contains 'npm'; $pkgs = @($names | Where-Object { $_ -ne 'npm' }); ",
+    "if ($pkgs.Count -gt 0) { foreach ($pkg in $pkgs) { ",
+    "Write-Output ''; Write-Output (' npm install -g ' + $pkg + '@latest'); ",
+    "npm install -g ($pkg + '@latest'); ",
+    "if ($LASTEXITCODE -eq 0) { if ($pkg -eq '@berthojoris/mcp-mysql-server') { $mcpUpdated = $true } } else { $failed = $true } } } ",
+    "else { Write-Output 'Semua paket global (selain npm) sudah terbaru.' }; ",
+    "if ($needNpm) { Write-Output ''; Write-Output ' npm install -g npm@latest'; npm install -g npm@latest; if ($LASTEXITCODE -ne 0) { $failed = $true } }; ",
+    "$mcpver = $null; try { $mcpver = (npm view @berthojoris/mcp-mysql-server version 2>$null) } catch {}; ",
+    "if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($mcpver)) { ",
+    "$mcpver = ([string]$mcpver).Trim(); $mcpCurrent = ''; ",
+    "try { $listText = ((@(npm list -g @berthojoris/mcp-mysql-server --depth=0 --json 2>$null) | ForEach-Object { [string]$_ }) -join [Environment]::NewLine).Trim(); ",
+    "if (-not [string]::IsNullOrWhiteSpace($listText)) { $listObj = $listText | ConvertFrom-Json; ",
+    "if ($listObj -and $listObj.dependencies) { $dep = $listObj.dependencies.PSObject.Properties['@berthojoris/mcp-mysql-server']; ",
+    "if ($dep) { $mcpCurrent = [string]$dep.Value.version } } } } catch {}; ",
+    "if ((-not $mcpUpdated) -and ($mcpCurrent -ne $mcpver)) { ",
+    "Write-Output ''; Write-Output (' npm install -g @berthojoris/mcp-mysql-server@' + $mcpver); ",
+    "npm install -g ('@berthojoris/mcp-mysql-server@' + $mcpver); if ($LASTEXITCODE -ne 0) { $failed = $true } }; ",
+    "$npmCache = ''; try { $npmCache = ((@(npm config get cache 2>$null) | ForEach-Object { [string]$_ }) -join '').Trim() } catch {}; ",
+    "if (-not [string]::IsNullOrWhiteSpace($npmCache)) { $npxDir = [IO.Path]::Combine($npmCache, '_npx'); ",
+    "if ([IO.Directory]::Exists($npxDir)) { foreach ($dir in [IO.Directory]::GetDirectories($npxDir)) { ",
+    "if ([IO.Directory]::Exists([IO.Path]::Combine($dir, 'node_modules', '@berthojoris', 'mcp-mysql-server'))) { ",
+    "Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } } } } }; ",
+    "Write-Output ''; Write-Output '========================================'; ",
+    "Write-Output ' Checking outdated packages...'; Write-Output '========================================'; ",
+    "npm outdated -g --depth=0; ",
+    "Write-Output ''; Write-Output '========================================'; ",
+    "Write-Output ' Environment'; Write-Output '========================================'; ",
+    "Write-Output ('Node : ' + (node -v)); Write-Output ('npm  : ' + (npm -v)); ",
+    "if (Get-Command pnpm -ErrorAction SilentlyContinue) { Write-Output ('pnpm : ' + (pnpm -v)) }; ",
+    "Write-Output ''; if ($failed) { Write-Output ' Selesai dengan error.' } else { Write-Output ' Done.' } } } } catch {}; ",
     "try { if (-not (Get-Module PSReadLine)) { & { ",
     "$best = $null; $bestVersion = [version]'0.0'; ",
     "$roots = if ($PSVersionTable.PSEdition -eq 'Core') { @([IO.Path]::Combine($PSHOME, 'Modules', 'PSReadLine')) } ",
@@ -138,5 +184,12 @@ mod tests {
         ]);
         assert!(finite[2].starts_with(POWERSHELL_PROMPT));
         assert!(!finite[2].contains("Import-Module"));
+
+        let interactive = powershell_args(&["-NoLogo".into()]);
+        assert_eq!(interactive[0], "-NoLogo");
+        assert_eq!(interactive[1], "-NoExit");
+        assert_eq!(interactive[2], "-Command");
+        assert!(interactive[3].contains("function global:cekupdate"));
+        assert!(interactive[3].contains("function global:updatelib"));
     }
 }
