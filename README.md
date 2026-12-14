@@ -8,12 +8,16 @@ A Windows desktop terminal and Git worktree manager built with Rust, Tauri 2, Re
 - PowerShell, CMD, Git Bash, WSL, and coding agent profiles that are listed only when installed.
 - Instant startup: the window is revealed as soon as the React workspace mounts, with no splash delay.
 - Single pane, vertical split, and horizontal split with independent keyboard focus.
+- Tab bar with horizontal mouse-wheel scrolling, emerald active-tab styling, and a **Close all** action guarded by a confirmation dialog.
 - Git worktree creation/removal, bounded unified diff previews, and commit of all changes.
+- Manual **Push To Repo** in the Changed Files sidebar: OpenCode generates a Conventional Commits message with `opencode run`, then stages, commits, and pushes via `opencode acp`.
 - Switchable Git / Files sidebar with a lazy-loading folder tree and VS Code-style file icons.
 - Tabbed code editor with syntax highlighting, line numbers, search, undo/redo, and Ctrl+S saving.
 - Inline errors, retryable launch forms, isolated terminal render failures, and local diagnostics.
 - Safe agent defaults: agent permission checks stay on, with one deliberate exception — the Claude Code preset launches with `--dangerously-skip-permissions`.
 - Each agent preset names the shell that hosts it. Droid CLI runs inside Git Bash, so the tools it drives use POSIX shell semantics instead of PowerShell; the other agents run inside Windows PowerShell. The launch dialog shows the host shell for the selected preset.
+- Codex CLI launches with `--no-alt-screen`, keeping its output in xterm's scrollback so the scroll indicator works.
+- Interactive PowerShell sessions define `cekupdate` (lists outdated global npm packages and the latest registry version of `@berthojoris/mcp-mysql-server`) and `updatelib` (updates global npm packages, the MCP MySQL server package, and stale npx cache entries, then prints environment versions) unless an alias or function with that name already exists.
 
 Vela launches CLI agents; it does **not** currently parse their task status, provide a security sandbox, or implement the Android Remote Companion. The PRDs describe future goals, not a list of shipped features.
 
@@ -22,6 +26,7 @@ Vela launches CLI agents; it does **not** currently parse their task status, pro
 - Windows 10/11 x64 with Microsoft Edge WebView2 Runtime.
 - Git 2.40+ available in PATH.
 - Installed shells/agents you intend to launch.
+- OpenCode CLI (`opencode`) on PATH for **Push To Repo** and the OpenCode agent preset.
 - For development: Node.js 22.12+ or 24 LTS, stable Rust, and Visual Studio C++ build tools / Windows SDK.
 
 ```powershell
@@ -88,13 +93,16 @@ Terminal recovery starts fresh shells, using installed plain-shell profiles and 
 ### Git and terminal operations
 
 - A worktree separates Git files, **not** filesystem permissions. Agents run with your user privileges and their normal permission prompts.
-- Commit includes every tracked and unignored untracked change via `git add -A`. There is no file selection or automatic push.
-- Failed commits may leave changes staged. Timed-out write operations must be checked with `git status` / `git log` before retrying. Vela never automatically retries a Git write.
+- Commit includes every tracked and unignored untracked change via `git add -A`. There is no file selection or automatic push; the Commit action stays local. **Push To Repo** in the Changed Files sidebar is the explicit push path.
+- **Push To Repo** requires a branch with changes (it refuses a detached HEAD or clean working tree). It sends up to 12 KiB of diff context to `opencode run` to generate a commit message, then asks `opencode acp` to run `git add -A`, commit with that exact message, and `git push -u origin <branch>`. Commit generation times out at 90 seconds and the ACP push at 120 seconds; it shares the same repository write guard as other Git mutations. The sidebar shows the generating/pushing stage, success message, or an error.
+- Vela answers OpenCode ACP `session/request_permission` requests automatically, preferring `allow_once`/`allow_always` (or the first offered option). Review your OpenCode configuration before using **Push To Repo**.
+- Failed commits or pushes may leave changes staged or partially committed. Timed-out write operations must be checked with `git status` / `git log` before retrying. Vela never automatically retries a Git write.
 - The diff modal keeps its target fixed during a commit. A refresh failure after a successful commit is reported separately.
 - Per-file rollback restores both sides of a detected rename. Paths with multiple Git status entries cannot be rolled back individually; resolve them in the terminal or explicitly review Reset All. Git status failures are shown as unavailable, never as clean.
 - Worktree removal requires confirmation, refuses active terminal directories in the UI, and lets Git protect dirty worktrees. The main worktree cannot be removed.
 - App close is blocked while an in-process Git write is running. On exit, Vela terminates its terminal process trees; it does not terminate external terminals.
 - A failed terminal can be closed without losing the rest of the workspace. After restart, terminal tabs reopen as fresh installed shells in their saved directories; agent commands and process state are not replayed.
+- **Close all** in the terminal tab bar asks for confirmation, kills every running PTY, removes all tabs, and reports any kills that failed while still closing the ones that succeeded.
 
 Local diagnostics: `%LOCALAPPDATA%/Vela/logs/errors.log`, rotated at roughly 256 KiB with one previous file. Logs contain error details and may contain paths; terminal streams are not logged and diagnostics are not uploaded.
 
@@ -113,6 +121,8 @@ RAM, cold-start, and FPS numbers in earlier PRDs are **targets, not verified ben
 
 PowerShell, CMD, and standard Git Bash profiles report prompt directories through OSC 7; the active repository follows supported directory changes. PowerShell preserves the original prompt, and PowerShell-hosted agent presets install the same integration before launching the agent. Git Bash-hosted agent presets report the directory through `PROMPT_COMMAND`; the shell that replaces the agent when it exits keeps reporting, so the repository still follows later `cd` commands. Custom prompt scripts can override shell integration; custom `-File`/encoded-command launches are not rewritten. Unmapped Linux paths from WSL/custom shells cannot be interpreted as Windows Git paths; those sessions retain their launch context until a compatible directory report is available. The WSL profile inherits the selected working directory; WSL translates Windows checkout paths to their Linux mount paths (for example, `C:/Projects/app` becomes `/mnt/c/Projects/app` with the default mount configuration).
 
+Interactive PowerShell initialization also registers the `cekupdate` and `updatelib` helper functions in the global scope, without overriding an existing alias or function. `cekupdate` runs `npm outdated -g --depth=0` and prints the latest registry version of `@berthojoris/mcp-mysql-server`. `updatelib` updates outdated global npm packages (including npm itself), aligns `@berthojoris/mcp-mysql-server` to the registry version, removes matching stale `_npx` cache directories, and reports remaining outdated packages plus Node/npm/pnpm versions. These helpers run npm commands against the network and are not used by Vela itself.
+
 ## Shortcuts
 
 | Shortcut | Action |
@@ -127,6 +137,7 @@ PowerShell, CMD, and standard Git Bash profiles report prompt directories throug
 | Ctrl+1 … Ctrl+9 | Jump to terminal tab by position |
 | Drag a tab | Reorder terminal tabs |
 | Double click tab | Rename tab |
+| Mouse wheel on tab bar | Scroll terminal tabs horizontally |
 | Double click titlebar | Maximize / restore |
 | Escape | Close a dialog when no operation is pending |
 | Ctrl+Enter in commit input | Commit reviewed worktree |
