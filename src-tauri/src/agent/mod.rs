@@ -1,2 +1,2 @@
-pub mod opencode;
+pub mod codex;
 pub mod supervisor;

@@ -14,7 +14,6 @@ pub mod process;
 mod process_job;
 pub mod pty;
 
-use agent::opencode::push_to_repo_with_opencode;
 use agent::supervisor::AgentSupervisor;
 use git::worktree::GitManager;
 use models::{
@@ -312,7 +311,7 @@ async fn push_to_repo(app: AppHandle, worktree_path: String) -> Result<PushToRep
     let event_path = worktree_path.clone();
     tokio::task::spawn_blocking(move || {
         use tauri::Emitter;
-        push_to_repo_with_opencode(&worktree_path, |stage| {
+        git::push::push_to_repo(&worktree_path, |stage| {
             let _ = app.emit(
                 "push-to-repo-status",
                 serde_json::json!({

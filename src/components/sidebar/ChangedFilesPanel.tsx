@@ -138,10 +138,16 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
     try {
       const result = await tauriIpc.pushToRepo(worktreePath);
       setPushSuccess(result);
-      await load();
-      await useWorktreeStore.getState().refreshWorktrees?.();
+      try {
+        await load();
+        await useWorktreeStore.getState().refreshWorktrees?.();
+      } catch (err) {
+        setPushError(`Push succeeded, but the workspace could not refresh: ${errorMessage(err)}`);
+      }
     } catch (err) {
       setPushError(errorMessage(err, 'Failed to commit and push changes.'));
+      // Git may already have staged or committed changes even if the push failed.
+      await load();
     } finally {
       pushingRef.current = false;
       setPushing(false);
@@ -149,7 +155,11 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
     }
   };
 
-  const pushLabel = !pushing ? 'Push To Repo' : pushStage === 'pushing' ? 'Pushing via ACP…' : 'Generating commit…';
+  const pushLabel = !pushing
+    ? 'Push To Repo'
+    : pushStage === 'pushing'
+      ? 'Committing and pushing…'
+      : 'Generating message with Codex…';
 
   return (
     <section
