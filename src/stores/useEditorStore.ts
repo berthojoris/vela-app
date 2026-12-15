@@ -24,7 +24,7 @@ export interface EditorSnapshotHandle {
   };
 }
 
-interface EditorState {
+export interface EditorState {
   documents: EditorDocument[];
   activeDocumentId: string | null;
   workspaceView: 'terminal' | 'editor';
@@ -42,6 +42,13 @@ interface EditorState {
   saveFile: (id: string) => Promise<boolean>;
   closeFile: (id: string, discard?: boolean) => boolean;
 }
+
+export const selectActiveEditorRoot = (
+  state: Pick<EditorState, 'workspaceView' | 'documents' | 'activeDocumentId'>
+): string | null =>
+  state.workspaceView === 'editor'
+    ? (state.documents.find((doc) => doc.id === state.activeDocumentId)?.root ?? null)
+    : null;
 
 export const fileKey = (root: string, path: string) =>
   `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/${path}`.toLowerCase();

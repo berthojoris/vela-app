@@ -8,11 +8,13 @@ vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 
 import { TabBar } from './TabBar';
 import { useTerminalStore } from '../../stores/useTerminalStore';
+import { useEditorStore } from '../../stores/useEditorStore';
 
 const openTabBar = () => render(<TabBar onOpenTerminalModal={() => {}} />);
 
 beforeEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState());
+  useEditorStore.setState(useEditorStore.getInitialState());
   ipc.killTerminal.mockReset();
   ipc.killTerminal.mockResolvedValue(undefined);
   useTerminalStore.setState({
@@ -188,4 +190,25 @@ it('disables Close all button when there are no active sessions', () => {
 
   const closeAllButton = screen.getByRole('button', { name: 'Close all active terminal tabs' });
   expect(closeAllButton.hasAttribute('disabled')).toBe(true);
+});
+
+it('ignores Ctrl+Tab and Ctrl+1..9 while Editor view is active and handles them in Terminal view', () => {
+  useTerminalStore.setState({
+    sessions: [session('alpha'), session('beta')],
+    activeSessionId: 'alpha',
+    primarySessionId: 'alpha',
+  });
+  useEditorStore.setState({ workspaceView: 'editor' });
+  openTabBar();
+
+  fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true });
+  fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+  expect(useTerminalStore.getState().activeSessionId).toBe('alpha');
+
+  useEditorStore.setState({ workspaceView: 'terminal' });
+  fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true });
+  expect(useTerminalStore.getState().activeSessionId).toBe('beta');
+
+  fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+  expect(useTerminalStore.getState().activeSessionId).toBe('alpha');
 });

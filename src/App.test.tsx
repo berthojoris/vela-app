@@ -7,11 +7,13 @@ import { useDiffStore } from './stores/useDiffStore';
 import { useTerminalStore } from './stores/useTerminalStore';
 import { useEditorStore } from './stores/useEditorStore';
 import { worktree } from './test/helpers';
+import type { GitWorktree } from './types';
 
 const ipc = vi.hoisted(() => ({
   getShellProfiles: vi.fn(async () => []),
   onAppError: vi.fn(async () => () => {}),
-  listWorktrees: vi.fn(async () => []),
+  findGitRepo: vi.fn(async (_cwd: string): Promise<string | null> => null),
+  listWorktrees: vi.fn(async (_root: string): Promise<GitWorktree[]> => []),
   readWorktreeBranches: vi.fn(async () => [] as (string | null)[]),
   detectIdes: vi.fn(async () => [] as string[]),
   killTerminal: vi.fn(async (): Promise<void> => undefined),
@@ -242,4 +244,75 @@ it('confirms and waits for all active terminal tabs to close from the top-right 
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(useTerminalStore.getState().sessions).toHaveLength(0);
+});
+
+it('syncs the active repository with the active editor tab and restores terminal context on return', async () => {
+  ipc.findGitRepo.mockImplementation(async (cwd: string) => cwd);
+  ipc.listWorktrees.mockImplementation(async (root: string) => [worktree(root.split('/').pop()!, root)]);
+  useWorktreeStore.setState(useWorktreeStore.getInitialState());
+  useDiffStore.setState(useDiffStore.getInitialState());
+  useTerminalStore.setState({
+    ...useTerminalStore.getInitialState(),
+    sessions: [
+      {
+        id: 'term-1',
+        title: 'One',
+        shell: 'cmd.exe',
+        cwd: 'C:/ProjectA',
+        worktree_id: null,
+        cols: 80,
+        rows: 24,
+        pid: null,
+        is_agent: false,
+        agent_type: null,
+      },
+    ],
+    activeSessionId: 'term-1',
+  });
+  useEditorStore.setState({
+    ...useEditorStore.getInitialState(),
+    documents: [
+      {
+        id: 'c:/projecta/a.ts',
+        root: 'C:/ProjectA',
+        path: 'a.ts',
+        content: 'a',
+        savedContent: 'a',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+      {
+        id: 'c:/projectb/b.ts',
+        root: 'C:/ProjectB',
+        path: 'b.ts',
+        content: 'b',
+        savedContent: 'b',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+    ],
+    activeDocumentId: 'c:/projecta/a.ts',
+    workspaceView: 'editor',
+  });
+
+  render(<App />);
+  await waitFor(() => expect(useWorktreeStore.getState().repoPath).toBe('C:/ProjectA'));
+
+  await act(async () => {
+    useEditorStore.getState().activate('c:/projectb/b.ts');
+  });
+  await waitFor(() => expect(useWorktreeStore.getState().repoPath).toBe('C:/ProjectB'));
+  expect(useWorktreeStore.getState().activeSessionCwd).toBe('C:/ProjectB');
+
+  await act(async () => {
+    useEditorStore.getState().setWorkspaceView('terminal');
+  });
+  await waitFor(() => expect(useWorktreeStore.getState().repoPath).toBe('C:/ProjectA'));
+  expect(useWorktreeStore.getState().activeSessionCwd).toBe('C:/ProjectA');
 });

@@ -122,6 +122,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       const key = e.key.toLowerCase();
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
       if (key === 'tab') {
+        if (useEditorStore.getState().workspaceView === 'editor') return;
         if (sessions.length < 2) return;
         e.preventDefault();
         e.stopPropagation();
@@ -134,6 +135,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       }
       // Ctrl+1..9 jumps straight to the tab at that position.
       if (/^[1-9]$/.test(key)) {
+        if (useEditorStore.getState().workspaceView === 'editor') return;
         const target = sessions[Number(key) - 1];
         if (!target) return;
         e.preventDefault();

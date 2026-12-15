@@ -4,6 +4,7 @@ import { Minus, X, GitBranch, FolderGit2 } from 'lucide-react';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { useWorktreeStore } from '../../stores/useWorktreeStore';
 import { useTerminalStore } from '../../stores/useTerminalStore';
+import { selectActiveEditorRoot, useEditorStore } from '../../stores/useEditorStore';
 import velaLogo from '../../assets/vela_logo.webp';
 import { useNoticeStore } from '../../stores/useNoticeStore';
 import { CloseAppModal } from '../modals/CloseAppModal';
@@ -144,7 +145,8 @@ export const TitleBar: React.FC = () => {
       activeSessionCwd: state.activeSessionCwd,
     }))
   );
-  const currentCwd = sessionCwd || activeSessionCwd;
+  const activeEditorRoot = useEditorStore(selectActiveEditorRoot);
+  const currentCwd = activeEditorRoot || sessionCwd || activeSessionCwd;
 
   // Only enable the native drag regions once the window is known to be in the
   // restored state. Tauri's "false" value disables dragging for the element and

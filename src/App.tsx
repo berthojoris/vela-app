@@ -17,7 +17,7 @@ import { useTerminalStore } from './stores/useTerminalStore';
 import { useWorktreeStore } from './stores/useWorktreeStore';
 import { useDiffStore } from './stores/useDiffStore';
 import { EditorWorkspace } from './components/editor/EditorWorkspace';
-import { useEditorStore } from './stores/useEditorStore';
+import { selectActiveEditorRoot, useEditorStore } from './stores/useEditorStore';
 import { Files, Terminal } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -43,6 +43,7 @@ export const App: React.FC = () => {
   );
   const isDiffOpen = useDiffStore((state) => state.isOpen);
   const workspaceView = useEditorStore((state) => state.workspaceView);
+  const activeEditorRoot = useEditorStore(selectActiveEditorRoot);
   const editorDocumentCount = useEditorStore((state) => state.documents.length);
   const setWorkspaceView = useEditorStore((state) => state.setWorkspaceView);
 
@@ -99,14 +100,16 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Sync active worktree/repo whenever active terminal tab changes
+  // Sync active worktree/repo whenever active terminal tab or active editor document changes
   useEffect(() => {
-    if (activeSessionCwd !== undefined) {
+    if (activeEditorRoot) {
+      syncWithSession({ cwd: activeEditorRoot });
+    } else if (activeSessionCwd !== undefined) {
       syncWithSession({ cwd: activeSessionCwd });
     } else if (sessionCount === 0) {
       syncWithSession(null);
     }
-  }, [sessionCount, activeSessionCwd, syncWithSession]);
+  }, [activeEditorRoot, sessionCount, activeSessionCwd, syncWithSession]);
 
   // Auto-refresh worktrees periodically and on window focus (paused while modals are open or autoGitStatus is OFF)
   useEffect(() => {

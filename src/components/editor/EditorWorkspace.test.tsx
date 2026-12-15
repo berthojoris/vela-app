@@ -108,3 +108,30 @@ it('asks before a backend-blocked window close until files are saved, including 
   await waitFor(() => expect(ipc.closeWindow).toHaveBeenCalledTimes(1));
   expect(ipc.closeWindow).toHaveBeenCalledWith(true);
 });
+
+it('switches open editor tabs with Ctrl+Tab, Ctrl+Shift+Tab, and Ctrl+1..9 when no modal is open', async () => {
+  await useEditorStore.getState().openFile('C:/repo', 'b.ts');
+  await useEditorStore.getState().openFile('C:/repo', 'c.ts');
+  const docs = useEditorStore.getState().documents;
+  useEditorStore.getState().activate(docs[0].id);
+
+  render(<EditorWorkspace />);
+  await screen.findByLabelText('Code');
+
+  fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true });
+  expect(useEditorStore.getState().activeDocumentId).toBe(docs[1].id);
+
+  fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true, shiftKey: true });
+  expect(useEditorStore.getState().activeDocumentId).toBe(docs[0].id);
+
+  fireEvent.keyDown(window, { key: '3', ctrlKey: true });
+  expect(useEditorStore.getState().activeDocumentId).toBe(docs[2].id);
+
+  // Suspend shortcuts while an UnsavedDialog modal is open.
+  fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'dirty' } });
+  fireEvent.keyDown(window, { key: 'w', ctrlKey: true });
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+
+  fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+  expect(useEditorStore.getState().activeDocumentId).toBe(docs[2].id);
+});

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { useWorktreeStore } from '../../stores/useWorktreeStore';
 import { useTerminalStore } from '../../stores/useTerminalStore';
+import { selectActiveEditorRoot, useEditorStore } from '../../stores/useEditorStore';
 import { useNoticeStore } from '../../stores/useNoticeStore';
 import { AntigravityIcon, CursorIcon } from '../terminal/TerminalIcon';
 
@@ -9,7 +10,8 @@ import { AntigravityIcon, CursorIcon } from '../terminal/TerminalIcon';
 export const IdeLauncherButtons: React.FC<{ className?: string }> = ({ className }) => {
   const sessionCwd = useTerminalStore((state) => state.sessions.find((s) => s.id === state.activeSessionId)?.cwd);
   const activeSessionCwd = useWorktreeStore((state) => state.activeSessionCwd);
-  const currentCwd = sessionCwd || activeSessionCwd;
+  const activeEditorRoot = useEditorStore(selectActiveEditorRoot);
+  const currentCwd = activeEditorRoot || sessionCwd || activeSessionCwd;
 
   const [available, setAvailable] = useState<ReadonlySet<string>>(new Set());
   const [openingIde, setOpeningIde] = useState<string | null>(null);

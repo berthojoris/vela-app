@@ -30,13 +30,28 @@ export function EditorWorkspace() {
     const onKey = (event: KeyboardEvent) => {
       const state = useEditorStore.getState();
       const key = event.key.toLowerCase();
-      if (
-        state.workspaceView !== 'editor' ||
-        !(event.ctrlKey || event.metaKey) ||
-        !['s', 'w'].includes(key) ||
-        event.altKey
-      )
+      if (state.workspaceView !== 'editor' || event.altKey) return;
+      if (event.ctrlKey && !event.metaKey && key === 'tab') {
+        if (state.documents.length < 2) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (document.querySelector('[aria-modal="true"]')) return;
+        const index = state.documents.findIndex((doc) => doc.id === state.activeDocumentId);
+        const step = event.shiftKey ? -1 : 1;
+        const next = (index < 0 ? 0 : index + step + state.documents.length) % state.documents.length;
+        state.activate(state.documents[next].id);
         return;
+      }
+      if (event.ctrlKey && !event.metaKey && /^[1-9]$/.test(key)) {
+        const target = state.documents[Number(key) - 1];
+        if (!target) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (document.querySelector('[aria-modal="true"]')) return;
+        state.activate(target.id);
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey) || !['s', 'w'].includes(key)) return;
       event.preventDefault();
       event.stopPropagation();
       if (document.querySelector('[aria-modal="true"]')) return;

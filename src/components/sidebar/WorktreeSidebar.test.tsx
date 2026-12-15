@@ -66,3 +66,134 @@ it('can choose a folder without an active terminal and leaves Git mode unchanged
   await screen.findByRole('treeitem', { name: 'README.md' });
   expect(ipc.listDirectory).toHaveBeenCalledWith('C:/chosen', '');
 });
+
+it('syncs the Files explorer with the active editor tab root when switching tabs', async () => {
+  ipc.listDirectory.mockImplementation(async (root: string) => ({
+    entries: [
+      {
+        name: root === 'C:/ProjectA' ? 'alpha.ts' : 'beta.ts',
+        path: root === 'C:/ProjectA' ? 'alpha.ts' : 'beta.ts',
+        is_dir: false,
+      },
+    ],
+    truncated: false,
+  }));
+  useEditorStore.setState({
+    documents: [
+      {
+        id: 'c:/projecta/alpha.ts',
+        root: 'C:/ProjectA',
+        path: 'alpha.ts',
+        content: '',
+        savedContent: '',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+      {
+        id: 'c:/projectb/beta.ts',
+        root: 'C:/ProjectB',
+        path: 'beta.ts',
+        content: '',
+        savedContent: '',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+    ],
+    activeDocumentId: 'c:/projecta/alpha.ts',
+    workspaceView: 'editor',
+    sidebarMode: 'files',
+  });
+
+  render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
+
+  await screen.findByRole('treeitem', { name: 'alpha.ts' });
+  expect(ipc.listDirectory).toHaveBeenCalledWith('C:/ProjectA', '');
+  expect(screen.getByRole('button', { name: 'ProjectA' }).getAttribute('title')).toBe('C:/ProjectA');
+
+  useEditorStore.getState().activate('c:/projectb/beta.ts');
+
+  await screen.findByRole('treeitem', { name: 'beta.ts' });
+  expect(ipc.listDirectory).toHaveBeenCalledWith('C:/ProjectB', '');
+  expect(screen.getByRole('button', { name: 'ProjectB' }).getAttribute('title')).toBe('C:/ProjectB');
+});
+
+it('syncs the Files explorer when toggling between Editor and Terminal views across projects', async () => {
+  ipc.listDirectory.mockImplementation(async (root: string) => ({
+    entries: [
+      {
+        name: root === 'C:/ProjectA' ? 'from-terminal.ts' : 'from-editor.ts',
+        path: root === 'C:/ProjectA' ? 'from-terminal.ts' : 'from-editor.ts',
+        is_dir: false,
+      },
+    ],
+    truncated: false,
+  }));
+  useWorktreeStore.setState({ activeSessionCwd: 'C:/ProjectA' });
+  useEditorStore.setState({
+    documents: [
+      {
+        id: 'c:/projectb/file.ts',
+        root: 'C:/ProjectB',
+        path: 'file.ts',
+        content: '',
+        savedContent: '',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+    ],
+    activeDocumentId: 'c:/projectb/file.ts',
+    workspaceView: 'editor',
+    sidebarMode: 'files',
+  });
+
+  render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
+  await screen.findByRole('treeitem', { name: 'from-editor.ts' });
+
+  useEditorStore.getState().setWorkspaceView('terminal');
+  await screen.findByRole('treeitem', { name: 'from-terminal.ts' });
+  expect(ipc.listDirectory).toHaveBeenCalledWith('C:/ProjectA', '');
+
+  useEditorStore.getState().setWorkspaceView('editor');
+  await screen.findByRole('treeitem', { name: 'from-editor.ts' });
+});
+
+it('does not let a stale explorerRoot override the active editor or terminal root', async () => {
+  useWorktreeStore.setState({ activeSessionCwd: 'C:/TerminalProject' });
+  useEditorStore.setState({
+    explorerRoot: 'C:/StaleFolder',
+    documents: [
+      {
+        id: 'c:/editorproject/main.ts',
+        root: 'C:/EditorProject',
+        path: 'main.ts',
+        content: '',
+        savedContent: '',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+    ],
+    activeDocumentId: 'c:/editorproject/main.ts',
+    workspaceView: 'editor',
+    sidebarMode: 'files',
+  });
+
+  render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
+  await screen.findByRole('treeitem', { name: 'README.md' });
+  expect(ipc.listDirectory).toHaveBeenCalledWith('C:/EditorProject', '');
+  expect(ipc.listDirectory).not.toHaveBeenCalledWith('C:/StaleFolder', '');
+
+  useEditorStore.getState().setWorkspaceView('terminal');
+  await waitFor(() => expect(ipc.listDirectory).toHaveBeenCalledWith('C:/TerminalProject', ''));
+});

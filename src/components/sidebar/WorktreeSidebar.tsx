@@ -18,7 +18,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import { useWorktreeStore } from '../../stores/useWorktreeStore';
+import { normalizePath, useWorktreeStore } from '../../stores/useWorktreeStore';
 import { useTerminalStore } from '../../stores/useTerminalStore';
 import { useDiffStore } from '../../stores/useDiffStore';
 import { ChangedFilesPanel } from './ChangedFilesPanel';
@@ -29,7 +29,7 @@ import { useNoticeStore } from '../../stores/useNoticeStore';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { formatTabTitle } from '../../lib/shellIntegration';
 import { FileExplorer } from './FileExplorer';
-import { useEditorStore } from '../../stores/useEditorStore';
+import { selectActiveEditorRoot, useEditorStore } from '../../stores/useEditorStore';
 
 interface WorktreeSidebarProps {
   onOpenCreateModal: () => void;
@@ -42,12 +42,13 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
   const [removing, setRemoving] = useState(false);
   const [openingDirectory, setOpeningDirectory] = useState(false);
   const removingRef = useRef(false);
-  const { mode, setMode, explorerRoot, setExplorerRoot } = useEditorStore(
+  const { mode, setMode, explorerRoot, setExplorerRoot, activeEditorRoot } = useEditorStore(
     useShallow((state) => ({
       mode: state.sidebarMode,
       setMode: state.setSidebarMode,
       explorerRoot: state.explorerRoot,
       setExplorerRoot: state.setExplorerRoot,
+      activeEditorRoot: selectActiveEditorRoot(state),
     }))
   );
   const [choosingFolder, setChoosingFolder] = useState(false);
@@ -106,9 +107,9 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
   );
   const { openDiffModal } = useDiffStore(useShallow((state) => ({ openDiffModal: state.openDiffModal })));
 
-  const currentCwd = sessionCwd || activeSessionCwd;
+  const currentCwd = activeEditorRoot || sessionCwd || activeSessionCwd;
   const activeWorktree = repoPath ? worktrees.find((wt) => wt.id === activeWorktreeId) : undefined;
-  const fileRoot = explorerRoot || currentCwd || repoPath;
+  const fileRoot = currentCwd || repoPath || explorerRoot;
 
   const handleOpenFiles = async () => {
     if (choosingRef.current) return;
@@ -316,7 +317,7 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
           )}
         </nav>
         <div className={mode === 'files' ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
-          <FileExplorer key={fileRoot} root={fileRoot} enabled={mode === 'files'} />
+          <FileExplorer key={fileRoot ? normalizePath(fileRoot) : 'empty'} root={fileRoot} enabled={mode === 'files'} />
         </div>
         <div className={mode === 'git' ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
           {/* Header */}
@@ -590,7 +591,7 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
                     No worktrees found. Click below to add an isolated worktree for your agent.
                   </div>
                 )
-              ) : hasActiveSession ? (
+              ) : hasActiveSession || Boolean(activeEditorRoot) ? (
                 <div className="h-full flex flex-col items-center justify-center p-4 text-center select-none text-orca-muted">
                   <FolderGit2 className="w-8 h-8 text-orca-muted/30 mb-2" />
                   <span className="text-white text-xs font-semibold mb-1">Not a Git Repository</span>

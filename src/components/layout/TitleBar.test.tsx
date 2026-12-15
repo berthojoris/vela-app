@@ -2,6 +2,9 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { TitleBar } from './TitleBar';
+import { useTerminalStore } from '../../stores/useTerminalStore';
+import { useWorktreeStore } from '../../stores/useWorktreeStore';
+import { useEditorStore } from '../../stores/useEditorStore';
 
 const ipc = vi.hoisted(() => ({
   isWindowMaximized: vi.fn(async () => false),
@@ -12,6 +15,9 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 beforeEach(() => {
+  useTerminalStore.setState(useTerminalStore.getInitialState());
+  useWorktreeStore.setState(useWorktreeStore.getInitialState());
+  useEditorStore.setState(useEditorStore.getInitialState());
   ipc.toggleMaximize.mockClear();
   ipc.isWindowMaximized.mockReset();
   ipc.isWindowMaximized.mockResolvedValue(false);
@@ -103,4 +109,46 @@ it('enables dragging only when the window is restored', async () => {
   fireEvent.click(screen.getByTitle('Maximize'));
   await waitFor(() => expect(header.getAttribute('data-tauri-drag-region')).toBe('false'));
   expect(screen.getByTitle('Restore Down')).toBeTruthy();
+});
+
+it('displays the active editor root in Editor view even when a terminal has a different non-Git cwd', () => {
+  useTerminalStore.setState({
+    sessions: [
+      {
+        id: 't1',
+        title: 'One',
+        shell: 'cmd.exe',
+        cwd: 'C:/TerminalOnly',
+        worktree_id: null,
+        cols: 80,
+        rows: 24,
+        pid: null,
+        is_agent: false,
+        agent_type: null,
+      },
+    ],
+    activeSessionId: 't1',
+  });
+  useEditorStore.setState({
+    documents: [
+      {
+        id: 'c:/editorproject/a.ts',
+        root: 'C:/EditorProject',
+        path: 'a.ts',
+        content: '',
+        savedContent: '',
+        revision: 'v1',
+        line_ending: 'LF',
+        has_bom: false,
+        saving: false,
+        error: null,
+      },
+    ],
+    activeDocumentId: 'c:/editorproject/a.ts',
+    workspaceView: 'editor',
+  });
+
+  render(<TitleBar />);
+  expect(screen.getByTitle('C:\\EditorProject')).toBeTruthy();
+  expect(screen.queryByTitle('C:\\TerminalOnly')).toBeNull();
 });
