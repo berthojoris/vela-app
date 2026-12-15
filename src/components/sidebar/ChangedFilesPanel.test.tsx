@@ -114,7 +114,7 @@ it('maps porcelain status codes to single-letter badges', () => {
   expect(describeStatus('MM').letter).toBe('M');
 });
 
-it('pushes changes via opencode and refreshes changed files on success', async () => {
+it('pushes changes via Vela and refreshes changed files on success', async () => {
   ipc.getWorktreeChanges
     .mockResolvedValueOnce({
       total: 1,
@@ -151,12 +151,12 @@ it('disables Push To Repo when working tree is clean and shows errors on failure
     total: 1,
     files: [{ path: 'dirty.ts', status: 'M', additions: 1, deletions: 0 }],
   });
-  ipc.pushToRepo.mockRejectedValueOnce(new Error('opencode run failed: auth required'));
+  ipc.pushToRepo.mockRejectedValueOnce(new Error('Codex login required'));
 
   render(<ChangedFilesPanel worktreePath="C:/fail-repo" branch="main" refreshKey={1} autoRefresh />);
   expect(await screen.findByText('dirty.ts')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Push To Repo' }));
 
   expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.getByText(/opencode run failed: auth required/)).toBeTruthy();
+  expect(screen.getByText(/Codex login required/)).toBeTruthy();
 });

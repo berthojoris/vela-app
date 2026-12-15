@@ -124,8 +124,18 @@ fn capture<R: PipeReader + 'static>(
 /// No shell expansion, no stdin prompts, bounded stdout/stderr, and an execution deadline.
 /// Mutating commands are never retried automatically.
 pub fn output(command: &mut Command, timeout: Duration, limit: usize) -> Result<Output, String> {
+    output_with_stdin(command, Stdio::null(), timeout, limit)
+}
+
+/// Run the same bounded command with a pre-opened file as standard input.
+pub fn output_with_stdin(
+    command: &mut Command,
+    stdin: Stdio,
+    timeout: Duration,
+    limit: usize,
+) -> Result<Output, String> {
     command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
