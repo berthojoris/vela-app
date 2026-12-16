@@ -13,6 +13,7 @@ pub mod process;
 #[cfg(windows)]
 mod process_job;
 pub mod pty;
+mod watcher;
 
 use agent::supervisor::AgentSupervisor;
 use git::worktree::GitManager;
@@ -20,10 +21,11 @@ use models::{
     AgentType, FileDiff, GitBranch, GitWorktree, PushToRepoResult, ShellProfile, TerminalSession,
     WorktreeChanges,
 };
-use models::{DirectoryListing, TextFile};
+use models::{DirectoryListing, FileDiffSides, TextFile, WatchTarget};
 use pty::manager::PtyManager;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, State, Window};
+use watcher::FileWatcher;
 
 const GIT_WRITE_CLOSE_MESSAGE: &str =
     "A Git write is still running. Wait for it to finish before closing Vela.";
@@ -214,6 +216,40 @@ async fn save_text_file(
     tokio::task::spawn_blocking(move || files::save(&root, &path, &content, &expected_revision))
         .await
         .map_err(|e| format!("File saving worker failed: {e}"))?
+}
+
+/// Replaces the set of editor files watched for on-disk changes (emits `file-changed`).
+#[tauri::command]
+async fn set_watched_files(
+    app: AppHandle,
+    file_watcher: State<'_, FileWatcher>,
+    files: Vec<WatchTarget>,
+) -> Result<(), String> {
+    if files.len() > 256 {
+        return Err("Too many files to watch at once.".into());
+    }
+    let file_watcher = file_watcher.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        file_watcher.set_targets(files, move |event| {
+            use tauri::Emitter;
+            let _ = app.emit("file-changed", event);
+        })
+    })
+    .await
+    .map_err(|e| format!("File watcher worker failed: {e}"))?
+}
+
+#[tauri::command]
+async fn get_file_diff_sides(
+    worktree_path: String,
+    file_path: String,
+    original_path: Option<String>,
+) -> Result<FileDiffSides, String> {
+    tokio::task::spawn_blocking(move || {
+        GitManager::get_file_diff_sides(&worktree_path, &file_path, original_path.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task execution error: {}", e))?
 }
 
 #[tauri::command]
@@ -554,6 +590,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(pty_manager)
         .manage(CloseGuard::default())
+        .manage(FileWatcher::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 use tauri::Emitter;
@@ -607,6 +644,8 @@ pub fn run() {
             list_directory,
             read_text_file,
             save_text_file,
+            set_watched_files,
+            get_file_diff_sides,
             list_worktrees,
             read_worktree_branches,
             create_worktree,

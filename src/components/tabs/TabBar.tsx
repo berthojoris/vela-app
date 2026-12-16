@@ -6,7 +6,11 @@ import { TerminalIcon } from '../terminal/TerminalIcon';
 import { X, Columns2, Rows2, Square } from 'lucide-react';
 import { useNoticeStore } from '../../stores/useNoticeStore';
 import { useEditorStore } from '../../stores/useEditorStore';
+import { usePushToRepoStore } from '../../stores/usePushToRepoStore';
+import { useWorktreeStore } from '../../stores/useWorktreeStore';
+import { findPushEntryForSession, describePushBadge } from '../../lib/pushStatus';
 import { CloseTerminalModal } from '../modals/CloseTerminalModal';
+import { PushToRepoEntry } from '../../types';
 
 interface TabBarProps {
   onOpenTerminalModal: () => void;
@@ -42,6 +46,8 @@ export const TabBar: React.FC<TabBarProps> = ({
       reorderSessions: state.reorderSessions,
     }))
   );
+  const pushEntries = usePushToRepoStore((state) => state.entries);
+  const worktrees = useWorktreeStore((state) => state.worktrees);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -175,6 +181,12 @@ export const TabBar: React.FC<TabBarProps> = ({
     setEditingId(null);
   };
 
+  const pushBySession = new Map<string, PushToRepoEntry>();
+  for (const session of sessions) {
+    const entry = findPushEntryForSession(session, pushEntries, worktrees);
+    if (entry) pushBySession.set(session.id, entry);
+  }
+
   return (
     <div className="h-11 shrink-0 bg-orca-darker border-b border-orca-border flex items-center justify-between px-2 gap-2 select-none">
       {/* Left: Scrollable Tabs */}
@@ -186,6 +198,11 @@ export const TabBar: React.FC<TabBarProps> = ({
         {sessions.map((session) => {
           const isActive = session.id === activeSessionId;
           const isSecondary = session.id === secondarySessionId;
+          const push = pushBySession.get(session.id);
+          const pushBadge = push ? describePushBadge(push) : null;
+          const tabTitle = [session.title, pushBadge?.title, session.exited ? 'Process completed' : null]
+            .filter(Boolean)
+            .join(' — ');
 
           return (
             <div
@@ -210,7 +227,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                 setDraggedId(null);
               }}
               onDragEnd={() => setDraggedId(null)}
-              title={session.exited ? `${session.title} — Process completed` : session.title}
+              title={tabTitle}
               className={`group h-7 px-2.5 rounded flex items-center gap-2 text-xs cursor-pointer transition-all border shrink-0 max-w-[210px] ${
                 draggedId === session.id ? 'opacity-40' : ''
               } ${
@@ -244,6 +261,20 @@ export const TabBar: React.FC<TabBarProps> = ({
                 />
               ) : (
                 <span className="truncate flex-1">{session.title}</span>
+              )}
+
+              {pushBadge && (
+                <span
+                  role="img"
+                  aria-label={pushBadge.ariaLabel}
+                  title={pushBadge.title}
+                  data-testid={`push-status-${session.id}`}
+                  className={`shrink-0 text-[8.5px] font-mono leading-none px-1 py-0.5 rounded border ${pushBadge.className} ${
+                    pushBadge.pulse ? 'animate-pulse' : ''
+                  }`}
+                >
+                  {pushBadge.label}
+                </span>
               )}
 
               {/* Close Button */}

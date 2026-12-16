@@ -1,8 +1,13 @@
 import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import '@vscode/codicons/dist/codicon.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/400-italic.css';
+import '@fontsource/jetbrains-mono/700.css';
 import './index.css';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { IconThemeProvider } from './components/icons/IconThemeProvider';
 import { tauriIpc } from './lib/tauriIpc';
 import { initializeWorkspaceRecovery } from './lib/workspaceRecovery';
 
@@ -17,7 +22,9 @@ const Root: React.FC = () => {
 
   return (
     <ErrorBoundary>
-      <App />
+      <IconThemeProvider>
+        <App />
+      </IconThemeProvider>
     </ErrorBoundary>
   );
 };

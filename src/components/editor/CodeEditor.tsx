@@ -1,144 +1,160 @@
-import { useEffect, useRef, useState } from 'react';
-import { basicSetup } from 'codemirror';
-import { Compartment, EditorState, type Text } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
-import { indentWithTab } from '@codemirror/commands';
-import { keymap } from '@codemirror/view';
-import { languages } from '@codemirror/language-data';
-import { oneDark } from '@codemirror/theme-one-dark';
-import { LanguageDescription } from '@codemirror/language';
-import { notifyEditorContentChanged, useEditorStore, type EditorDocument } from '../../stores/useEditorStore';
-import { useNoticeStore } from '../../stores/useNoticeStore';
+import { useEffect, useMemo, useState } from 'react';
+import Editor from '@monaco-editor/react';
+import type { editor } from 'monaco-editor';
+import { fontsReady } from '../../lib/monaco/setup';
+import { editorOptions } from '../../lib/monaco/options';
+import {
+  applySettingsToModels,
+  attachEditor,
+  disposeModel,
+  ensureModel,
+  getModelEntry,
+  modelEntries,
+} from '../../lib/monaco/models';
+import { useEditorStore, type EditorDocument } from '../../stores/useEditorStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
-const theme = EditorView.theme(
-  {
-    '&': { height: '100%', backgroundColor: '#09090b', color: '#f4f4f6', fontSize: '13px' },
-    '.cm-scroller': {
-      fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
-      lineHeight: '1.7',
-      overflow: 'auto',
-    },
-    '.cm-content': { padding: '12px 0', caretColor: '#3b82f6' },
-    '.cm-line': { padding: '0 16px' },
-    '.cm-gutters': { backgroundColor: '#09090b', color: '#8c8c9a', borderRight: '1px solid #27272f' },
-    '.cm-gutterElement': { padding: '0 12px 0 16px' },
-    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#18181d' },
-    '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#3b82f6' },
-    '&.cm-focused': { outline: 'none' },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: '#1e3a5f',
-    },
-    '.cm-panels, .cm-tooltip': { backgroundColor: '#18181d', color: '#f4f4f6', border: '1px solid #27272f' },
-    '.cm-searchMatch': { backgroundColor: '#f59e0b33', outline: '1px solid #f59e0b' },
-    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: '#f59e0b55' },
-  },
-  { dark: true }
-);
+const idsKey = (documents: EditorDocument[]) => documents.map((doc) => doc.id).join('\n');
 
-export function CodeEditor({ document, active }: { document: EditorDocument; active: boolean }) {
-  const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  const [position, setPosition] = useState({ line: 1, column: 1 });
-  const [languageName, setLanguageName] = useState('Plain text');
+/**
+ * One Monaco editor for every open file. Each file has its own model (text, undo history,
+ * markers) plus a saved view state (cursor, selections, scroll, folding), swapped in when its
+ * tab activates. Models are created lazily when this chunk loads and disposed when tabs close.
+ */
+export function CodeEditor({
+  documents,
+  activeDocumentId,
+  shown,
+}: {
+  documents: EditorDocument[];
+  activeDocumentId: string | null;
+  shown: boolean;
+}) {
+  const settings = useSettingsStore((state) => state.editor);
+  const [instance, setInstance] = useState<editor.IStandaloneCodeEditor | null>(null);
+  const [position, setPosition] = useState({ line: 1, column: 1, selected: 0 });
+  const [fontsLoaded, setFontsLoaded] = useState(false);
+  const key = idsKey(documents);
+  const options = useMemo(() => editorOptions(settings), [settings]);
+
   useEffect(() => {
-    const language = new Compartment();
-    let savedDoc: Text | null = null;
-    const editor = new EditorView({
-      parent: host.current!,
-      state: EditorState.create({
-        doc: document.content,
-        extensions: [
-          basicSetup,
-          oneDark,
-          theme,
-          EditorState.tabSize.of(2),
-          EditorState.transactionFilter.of((transaction) => {
-            if (transaction.docChanged && transaction.newDoc.length > 2 * 1024 * 1024) {
-              useNoticeStore
-                .getState()
-                .report(
-                  'Editor limit',
-                  'This edit exceeds the text buffer limit. Reduce the paste size so the file and its recovery draft stay within the supported limit.'
-                );
-              return [];
-            }
-            return transaction;
-          }),
-          keymap.of([indentWithTab]),
-          language.of([]),
-          EditorView.contentAttributes.of({ 'aria-label': `Edit ${document.path}`, spellcheck: 'false' }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged && savedDoc) {
-              useEditorStore.getState().setDirty(document.id, !update.state.doc.eq(savedDoc));
-              notifyEditorContentChanged();
-            }
-            if (update.selectionSet || update.docChanged) {
-              const head = update.state.selection.main.head;
-              const line = update.state.doc.lineAt(head);
-              setPosition({ line: line.number, column: head - line.from + 1 });
-            }
-          }),
-        ],
-      }),
-    });
-    savedDoc = document.dirty ? EditorState.create({ doc: document.savedContent }).doc : editor.state.doc;
-    view.current = editor;
-    const unregisterEditor = useEditorStore.getState().registerEditor(document.id, {
-      readRecoverySnapshot: () => ({ content: editor.state.doc.toString(), savedContent: savedDoc!.toString() }),
-      readSnapshot: () => {
-        const snapshot = editor.state.doc;
-        return {
-          content: snapshot.toString(),
-          commitSave: () => {
-            savedDoc = snapshot;
-            return !editor.state.doc.eq(snapshot);
-          },
-        };
-      },
-    });
-    let disposed = false;
-    const description = LanguageDescription.matchFilename(languages, document.path);
-    if (description) {
-      void description
-        .load()
-        .then((support) => {
-          if (!disposed) {
-            editor.dispatch({ effects: language.reconfigure(support) });
-            setLanguageName(description.name);
-          }
-        })
-        .catch(() => {
-          /* Editing remains available if optional syntax support cannot load. */
-        });
-    }
+    let cancelled = false;
+    void fontsReady.then(() => !cancelled && setFontsLoaded(true));
     return () => {
-      disposed = true;
-      unregisterEditor();
-      editor.destroy();
-      view.current = null;
+      cancelled = true;
     };
-    // Each document keeps its own view, selection, scroll, and undo history until closed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [document.id]);
+  }, []);
+
+  // Create models for new tabs and dispose models of closed tabs.
+  useEffect(() => {
+    const open = new Set(key ? key.split('\n') : []);
+    for (const entry of [...modelEntries()]) if (!open.has(entry.id)) disposeModel(entry.id);
+    const editorSettings = useSettingsStore.getState().editor;
+    for (const doc of useEditorStore.getState().documents) {
+      if (open.has(doc.id)) ensureModel(doc, editorSettings);
+    }
+  }, [key]);
+
+  // Unmounting releases every model; their text goes back to the store first.
+  useEffect(
+    () => () => {
+      for (const entry of [...modelEntries()]) disposeModel(entry.id);
+    },
+    []
+  );
+
+  useEffect(() => applySettingsToModels(settings), [settings]);
+
+  // Swap the active model in, keeping each file's own view state.
+  useEffect(() => {
+    if (!instance) return;
+    const entry = activeDocumentId ? getModelEntry(activeDocumentId) : undefined;
+    const current = instance.getModel();
+    if (entry && current === entry.model) return;
+    if (current) {
+      const previous = [...modelEntries()].find((item) => item.model === current);
+      if (previous) previous.viewState = instance.saveViewState();
+    }
+    instance.setModel(entry?.model ?? null);
+    if (!entry) return;
+    const doc = useEditorStore.getState().documents.find((item) => item.id === activeDocumentId);
+    instance.updateOptions({ ariaLabel: doc ? `Edit ${doc.path}` : 'Editor' });
+    if (entry.viewState) instance.restoreViewState(entry.viewState);
+    if (entry.revealEndOnActivate) {
+      entry.revealEndOnActivate = false;
+      const line = entry.model.getLineCount();
+      instance.setPosition({ lineNumber: line, column: entry.model.getLineMaxColumn(line) });
+      instance.revealLine(line);
+    }
+    const cursor = instance.getPosition();
+    setPosition({ line: cursor?.lineNumber ?? 1, column: cursor?.column ?? 1, selected: 0 });
+  }, [instance, activeDocumentId, key]);
 
   useEffect(() => {
-    if (active) {
-      view.current?.requestMeasure();
-      view.current?.focus();
+    if (!instance) return;
+    const subscription = instance.onDidChangeCursorSelection((event) => {
+      const model = instance.getModel();
+      const selected = model ? model.getValueLengthInRange(event.selection) : 0;
+      setPosition({ line: event.selection.positionLineNumber, column: event.selection.positionColumn, selected });
+    });
+    return () => subscription.dispose();
+  }, [instance]);
+
+  useEffect(() => {
+    if (shown && instance && activeDocumentId) {
+      instance.layout();
+      instance.focus();
     }
-  }, [active]);
+  }, [shown, instance, activeDocumentId]);
+
+  useEffect(
+    () => () => {
+      attachEditor(null);
+    },
+    []
+  );
+
+  const active = documents.find((doc) => doc.id === activeDocumentId);
+  const activeEntry = active ? getModelEntry(active.id) : undefined;
+  const language = activeEntry?.language.label;
+  const indentation = activeEntry?.model.getOptions();
 
   return (
-    <div className={active ? 'flex-1 min-h-0 flex flex-col' : 'hidden'} aria-hidden={!active}>
-      <div ref={host} className="flex-1 min-h-0 overflow-hidden select-text" />
-      <div className="h-6 border-t border-orca-border px-3 flex items-center justify-end gap-4 text-[10px] text-orca-muted shrink-0">
-        <span className="tabular-nums">
-          Ln {position.line}, Col {position.column}
-        </span>
-        <span>UTF-8{document.has_bom ? ' BOM' : ''}</span>
-        <span>{document.line_ending}</span>
-        <span>{languageName}</span>
+    <div className={shown && active ? 'flex-1 min-h-0 flex flex-col' : 'hidden'} aria-hidden={!shown || !active}>
+      <div className="flex-1 min-h-0 overflow-hidden select-text" data-testid="monaco-host">
+        {fontsLoaded && (
+          <Editor
+            theme={settings.theme}
+            options={options}
+            keepCurrentModel
+            saveViewState={false}
+            loading={<div className="p-4 text-xs text-orca-muted">Loading editor…</div>}
+            onMount={(mounted) => {
+              const placeholder = mounted.getModel();
+              mounted.setModel(null);
+              placeholder?.dispose();
+              attachEditor(mounted);
+              setInstance(mounted);
+            }}
+          />
+        )}
       </div>
+      {active && (
+        <div className="h-6 border-t border-orca-border px-3 flex items-center justify-end gap-4 text-[10px] text-orca-muted shrink-0">
+          <span className="tabular-nums">
+            Ln {position.line}, Col {position.column}
+            {position.selected > 0 ? ` (${position.selected} selected)` : ''}
+          </span>
+          {indentation && (
+            <span>
+              {indentation.insertSpaces ? `Spaces: ${indentation.tabSize}` : `Tab Size: ${indentation.tabSize}`}
+            </span>
+          )}
+          <span>UTF-8{active.has_bom ? ' BOM' : ''}</span>
+          <span>{active.line_ending}</span>
+          <span>{language ?? 'Plain Text'}</span>
+        </div>
+      )}
     </div>
   );
 }

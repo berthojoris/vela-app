@@ -1,12 +1,121 @@
 import { useShallow } from 'zustand/react/shallow';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { FileCode2, Loader2, Save, X } from 'lucide-react';
-import { isDirty, useEditorStore } from '../../stores/useEditorStore';
+import { FileCode2, Loader2 } from 'lucide-react';
+import { isDirty, useEditorStore, type EditorDocument } from '../../stores/useEditorStore';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { useNoticeStore } from '../../stores/useNoticeStore';
-import { FileIcon } from './FileIcon';
+import { Codicon, FileIcon } from '../icons/FileIcons';
 import { UnsavedDialog } from './UnsavedDialog';
 const CodeEditor = lazy(() => import('./CodeEditor').then((module) => ({ default: module.CodeEditor })));
+const DiskCompareDialog = lazy(() =>
+  import('./DiskCompareDialog').then((module) => ({ default: module.DiskCompareDialog }))
+);
+
+/** Keeps the backend watcher pointed at the open files and routes its events to the store. */
+function useExternalFileChanges() {
+  useEffect(() => {
+    let watchedKey: string | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      const key = useEditorStore
+        .getState()
+        .documents.map((doc) => doc.id)
+        .join('\n');
+      if (key === watchedKey) return;
+      watchedKey = key;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const files = useEditorStore.getState().documents.map(({ root, path }) => ({ root, path }));
+        tauriIpc.setWatchedFiles(files).catch((error) => {
+          watchedKey = null;
+          useNoticeStore.getState().report('Unable to watch open files for changes', error);
+        });
+      }, 150);
+    };
+    sync();
+    const unsubscribe = useEditorStore.subscribe(sync);
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void tauriIpc
+      .onFileChanged((event) => void useEditorStore.getState().handleDiskChange(event))
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch((error) => useNoticeStore.getState().report('Unable to watch open files for changes', error));
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      unsubscribe();
+      unlisten?.();
+      void tauriIpc.setWatchedFiles([]).catch(() => {});
+    };
+  }, []);
+}
+
+function DiskChangeBanner({ doc, onCompare }: { doc: EditorDocument; onCompare: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const state = useEditorStore.getState();
+  const button =
+    'px-2 py-0.5 rounded border border-orca-amber/40 hover:bg-orca-amber/15 text-orca-text disabled:opacity-40 shrink-0';
+  if (doc.diskChange === 'deleted') {
+    return (
+      <div
+        role="alert"
+        className="px-4 py-2 text-xs border-b border-orca-amber/30 bg-orca-amber/10 text-orca-amber flex items-center gap-3"
+      >
+        <Codicon name="warning" className="text-[14px]" />
+        <span className="flex-1 min-w-0 break-words">
+          This file was deleted on disk. Its text stays open here until you close the tab.
+        </span>
+        <button className={button} onClick={() => state.dismissDiskChange(doc.id)}>
+          Dismiss
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      className="px-4 py-2 text-xs border-b border-orca-amber/30 bg-orca-amber/10 text-orca-amber flex items-center gap-3 flex-wrap"
+    >
+      <Codicon name="warning" className="text-[14px]" />
+      <span className="flex-1 min-w-48 break-words select-text">
+        {isDirty(doc)
+          ? 'This file changed on disk while you have unsaved edits. Nothing was overwritten.'
+          : 'This file changed on disk.'}
+        {doc.diskError ? ` The disk version cannot be loaded: ${doc.diskError}` : ''}
+      </span>
+      <button className={button} disabled={busy || doc.saving || !!doc.diskError} onClick={onCompare}>
+        Compare
+      </button>
+      <button
+        className={button}
+        disabled={busy || doc.saving}
+        title="Replace the editor text with the disk version. Undo (Ctrl+Z) brings your text back."
+        onClick={() => void run(() => state.reloadFromDisk(doc.id))}
+      >
+        Reload from disk
+      </button>
+      <button
+        className={button}
+        disabled={busy || doc.saving || !!doc.diskError}
+        title="Keep the editor text. Saving will replace the disk version."
+        onClick={() => void run(() => state.keepLocalVersion(doc.id))}
+      >
+        Keep my edits
+      </button>
+    </div>
+  );
+}
 
 export function EditorWorkspace() {
   const { documents, activeDocumentId, workspaceView, activate, saveFile, closeFile } = useEditorStore(
@@ -22,7 +131,9 @@ export function EditorWorkspace() {
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [closeError, setCloseError] = useState<string | null>(null);
+  const [compareId, setCompareId] = useState<string | null>(null);
   const busyRef = useRef(false);
+  useExternalFileChanges();
   const active = documents.find((doc) => doc.id === activeDocumentId);
   const shown = workspaceView === 'editor';
 
@@ -201,7 +312,11 @@ export function EditorWorkspace() {
                   }}
                   className="mr-1 p-1 rounded hover:bg-orca-hover text-orca-muted hover:text-white disabled:opacity-40"
                 >
-                  {doc.saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
+                  {doc.saving ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Codicon name="close" className="block text-[12px]" />
+                  )}
                 </button>
               </div>
             ))}
@@ -224,7 +339,7 @@ export function EditorWorkspace() {
                 onClick={() => void saveFile(active.id)}
                 className="p-1 rounded text-orca-muted hover:text-white hover:bg-orca-hover disabled:opacity-40"
               >
-                <Save className="w-3.5 h-3.5" />
+                <Codicon name="save" className="block text-[14px]" />
               </button>
             </div>
             {active.error && (
@@ -235,6 +350,7 @@ export function EditorWorkspace() {
                 {active.error}
               </div>
             )}
+            {active.diskChange && <DiskChangeBanner doc={active} onCompare={() => setCompareId(active.id)} />}
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 text-orca-muted text-xs">
@@ -249,11 +365,19 @@ export function EditorWorkspace() {
             </div>
           }
         >
-          {documents.map((doc) => (
-            <CodeEditor key={doc.id} document={doc} active={shown && doc.id === activeDocumentId} />
-          ))}
+          {documents.length > 0 && (
+            <CodeEditor documents={documents} activeDocumentId={activeDocumentId} shown={shown} />
+          )}
         </Suspense>
       </section>
+      {compareId && documents.some((doc) => doc.id === compareId) && (
+        <Suspense fallback={null}>
+          <DiskCompareDialog
+            document={documents.find((doc) => doc.id === compareId)!}
+            onClose={() => setCompareId(null)}
+          />
+        </Suspense>
+      )}
       {closeTarget && (
         <UnsavedDialog
           name={

@@ -31,6 +31,14 @@ export default tseslint.config(
     },
   },
   {
+    files: ['build/**/*.ts'],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.node,
+    },
+  },
+  {
     files: ['*.config.{js,ts}'],
     extends: [js.configs.recommended],
     languageOptions: {

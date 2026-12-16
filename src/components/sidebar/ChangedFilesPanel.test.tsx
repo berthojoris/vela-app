@@ -2,21 +2,25 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { deferred, file } from '../../test/helpers';
-import { WorktreeChanges } from '../../types';
+import { PushToRepoResult, WorktreeChanges } from '../../types';
 const ipc = vi.hoisted(() => ({
   getWorktreeChanges: vi.fn(),
   getWorktreeDiff: vi.fn(),
   pushToRepo: vi.fn(),
-  onPushToRepoStatus: vi.fn(() => Promise.resolve(() => {})),
+  listWorktrees: vi.fn(async () => []),
 }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 import { ChangedFilesPanel, describeStatus } from './ChangedFilesPanel';
 import { useDiffStore } from '../../stores/useDiffStore';
+import { usePushToRepoStore } from '../../stores/usePushToRepoStore';
+import { useWorktreeStore } from '../../stores/useWorktreeStore';
 
 beforeEach(() => {
+  usePushToRepoStore.setState(usePushToRepoStore.getInitialState());
+  useWorktreeStore.setState(useWorktreeStore.getInitialState());
   ipc.getWorktreeChanges.mockReset();
   ipc.pushToRepo.mockReset();
-  ipc.onPushToRepoStatus.mockClear();
+  ipc.listWorktrees.mockClear();
 });
 it('lists changed files with their directory and line counts', async () => {
   ipc.getWorktreeChanges.mockResolvedValue({
@@ -114,30 +118,113 @@ it('maps porcelain status codes to single-letter badges', () => {
   expect(describeStatus('MM').letter).toBe('M');
 });
 
-it('pushes changes via Vela and refreshes changed files on success', async () => {
-  ipc.getWorktreeChanges
-    .mockResolvedValueOnce({
-      total: 1,
-      files: [{ path: 'src/app.ts', status: 'M', additions: 2, deletions: 1 }],
-    })
-    .mockResolvedValueOnce({ total: 0, files: [] });
-  ipc.pushToRepo.mockResolvedValue({
-    commit_message: 'feat: add push to repo action',
-    branch: 'feature/push',
-    output: 'Pushed to origin/feature/push',
-  });
+it('pushes changes via Codex, follows the stage events, and refreshes on success', async () => {
+  let calls = 0;
+  ipc.getWorktreeChanges.mockImplementation(async () =>
+    ++calls === 1
+      ? { total: 1, files: [{ path: 'src/app.ts', status: 'M', additions: 2, deletions: 1 }] }
+      : { total: 0, files: [] }
+  );
+  const pending = deferred<PushToRepoResult>();
+  ipc.pushToRepo.mockReturnValue(pending.promise);
 
-  render(<ChangedFilesPanel worktreePath="C:/push-ok" branch="feature/push" refreshKey={1} autoRefresh />);
+  render(
+    <ChangedFilesPanel
+      worktreePath="C:/push-ok"
+      worktreeId="wt-push-ok"
+      branch="feature/push"
+      refreshKey={1}
+      autoRefresh
+    />
+  );
   expect(await screen.findByText('app.ts')).toBeTruthy();
 
   const pushButton = screen.getByRole('button', { name: 'Push To Repo' });
   expect((pushButton as HTMLButtonElement).disabled).toBe(false);
+  expect(pushButton.getAttribute('title')).toBe('Generate commit message with Codex and push to feature/push');
   fireEvent.click(pushButton);
+
+  expect(await screen.findByText('Generating message with Codex…')).toBeTruthy();
+  act(() => usePushToRepoStore.getState().setStage('C:/push-ok', 'pushing'));
+  expect(screen.getByText('Committing and pushing…')).toBeTruthy();
+  expect(usePushToRepoStore.getState().entries['c:/push-ok'].worktreeId).toBe('wt-push-ok');
+
+  await act(async () => {
+    pending.resolve({
+      commit_message: 'feat: add push to repo action',
+      branch: 'feature/push',
+      output: 'Pushed to origin/feature/push',
+    });
+    await pending.promise;
+  });
 
   expect(await screen.findByText('Pushed to feature/push')).toBeTruthy();
   expect(screen.getByText('feat: add push to repo action')).toBeTruthy();
   expect(ipc.pushToRepo).toHaveBeenCalledWith('C:/push-ok');
-  expect(ipc.getWorktreeChanges).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(ipc.getWorktreeChanges).toHaveBeenCalledTimes(2));
+  expect(usePushToRepoStore.getState().entries['c:/push-ok'].status).toBe('success');
+});
+
+it('labels the Push To Repo hover text as Codex, not OpenCode ACP', async () => {
+  ipc.getWorktreeChanges.mockResolvedValue({
+    total: 1,
+    files: [{ path: 'src/app.ts', status: 'M', additions: 1, deletions: 0 }],
+  });
+
+  render(<ChangedFilesPanel worktreePath="C:/tooltip" branch="main" refreshKey={1} autoRefresh />);
+  await screen.findByText('app.ts');
+
+  const button = screen.getByRole('button', { name: 'Push To Repo' });
+  expect(button.getAttribute('title')).toBe('Generate commit message with Codex and push to main');
+  expect(button.getAttribute('title')).not.toMatch(/OpenCode|ACP/i);
+});
+
+it('keeps a running push visible after switching tabs and shows the result when it finishes', async () => {
+  let tabAPushed = false;
+  ipc.getWorktreeChanges.mockImplementation(async (path: string) =>
+    path === 'C:/tab-a'
+      ? tabAPushed
+        ? { total: 0, files: [] }
+        : { total: 1, files: [{ path: 'a.ts', status: 'M', additions: 1, deletions: 0 }] }
+      : { total: 1, files: [{ path: 'b.ts', status: 'M', additions: 1, deletions: 0 }] }
+  );
+  const pending = deferred<PushToRepoResult>();
+  ipc.pushToRepo.mockReturnValue(pending.promise);
+  const common = { refreshKey: 1, autoRefresh: true };
+
+  const { rerender } = render(
+    <ChangedFilesPanel worktreePath="C:/tab-a" worktreeId="wt-a" branch="main" {...common} />
+  );
+  expect(await screen.findByText('a.ts')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Push To Repo' }));
+  expect(await screen.findByText('Generating message with Codex…')).toBeTruthy();
+
+  rerender(<ChangedFilesPanel worktreePath="C:/tab-b" worktreeId="wt-b" branch="feature/b" {...common} />);
+  expect(await screen.findByText('b.ts')).toBeTruthy();
+  expect(screen.queryByText('Generating message with Codex…')).toBeNull();
+
+  rerender(<ChangedFilesPanel worktreePath="C:/tab-a" worktreeId="wt-a" branch="main" {...common} />);
+  expect(await screen.findByText('Generating message with Codex…')).toBeTruthy();
+  expect(screen.getByText('a.ts')).toBeTruthy();
+
+  tabAPushed = true;
+  await act(async () => {
+    pending.resolve({
+      commit_message: 'feat: finish tab a',
+      branch: 'main',
+      output: 'Pushed to origin/main',
+    });
+    await pending.promise;
+  });
+  expect(await screen.findByText('Pushed to main')).toBeTruthy();
+  expect(await screen.findByText(/working tree clean/)).toBeTruthy();
+
+  rerender(<ChangedFilesPanel worktreePath="C:/tab-b" worktreeId="wt-b" branch="feature/b" {...common} />);
+  expect(await screen.findByText('b.ts')).toBeTruthy();
+  expect(screen.queryByText('Pushed to main')).toBeNull();
+
+  rerender(<ChangedFilesPanel worktreePath="C:/tab-a" worktreeId="wt-a" branch="main" {...common} />);
+  expect(await screen.findByText('Pushed to main')).toBeTruthy();
 });
 
 it('disables Push To Repo when working tree is clean and shows errors on failure', async () => {
@@ -147,7 +234,7 @@ it('disables Push To Repo when working tree is clean and shows errors on failure
   expect((screen.getByRole('button', { name: 'Push To Repo' }) as HTMLButtonElement).disabled).toBe(true);
   cleanView.unmount();
 
-  ipc.getWorktreeChanges.mockResolvedValueOnce({
+  ipc.getWorktreeChanges.mockResolvedValue({
     total: 1,
     files: [{ path: 'dirty.ts', status: 'M', additions: 1, deletions: 0 }],
   });

@@ -1,7 +1,7 @@
 use super::mutation::Mutation;
 use super::parsing::*;
 use super::worktree::GitManager;
-use crate::models::{ChangedFile, FileDiff, WorktreeChanges};
+use crate::models::{ChangedFile, FileDiff, FileDiffSides, WorktreeChanges};
 use crate::process::output;
 use std::{collections::HashMap, path::Path, time::Duration};
 
@@ -9,6 +9,7 @@ const MAX_FILES: usize = 500;
 const MAX_DIFF: usize = 8 * 1024 * 1024;
 const FILE_PREVIEW: usize = 32 * 1024;
 const TOTAL_PREVIEW: usize = 2 * 1024 * 1024;
+const MAX_SIDE: usize = 2 * 1024 * 1024;
 
 impl GitManager {
     /// Status plus per-file line counts for the sidebar. Never builds patch text.
@@ -144,7 +145,9 @@ impl GitManager {
         let mut budget = TOTAL_PREVIEW;
         let mut diffs = Vec::with_capacity(entries.len());
         for StatusEntry {
-            status, path: file, ..
+            status,
+            path: file,
+            original_path,
         } in entries
         {
             let mut additions = 0;
@@ -192,9 +195,91 @@ impl GitManager {
                 deletions,
                 diff_content: preview,
                 rollback_error: duplicate.then(|| "This path has multiple Git status entries. Resolve it in the terminal before rolling back.".into()),
+                original_path,
             });
         }
         Ok(diffs)
+    }
+    /// Both full texts of one changed file: `HEAD` (or the rename source) and the working tree.
+    /// A missing side means the file is new or deleted; `notice` explains any unreadable side.
+    pub fn get_file_diff_sides(
+        worktree_path: &str,
+        file_path: &str,
+        original_path: Option<&str>,
+    ) -> Result<FileDiffSides, String> {
+        let path = Self::directory(worktree_path)?;
+        let file = file_path.replace('\\', "/");
+        validate_rollback_path(&file)?;
+        let source = original_path
+            .map(|source| source.replace('\\', "/"))
+            .unwrap_or_else(|| file.clone());
+        validate_rollback_path(&source)?;
+        let mut notice = None;
+        let original = if Self::has_head(&path)? {
+            match Self::run(
+                Self::git_cmd().args(["-C", &path, "cat-file", "blob", &format!("HEAD:{source}")]),
+                MAX_SIDE,
+            ) {
+                Ok(result) if result.status.success() => match decode_side(&result.stdout) {
+                    Ok(text) => Some(text),
+                    Err(error) => {
+                        notice = Some(error);
+                        None
+                    }
+                },
+                // Not in HEAD: the file is new.
+                Ok(_) => None,
+                Err(error) if error.contains("limit") => {
+                    notice = Some(SIDE_TOO_LARGE.into());
+                    None
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
+        let root = std::fs::canonicalize(&path).map_err(|error| error.to_string())?;
+        let full = root.join(&file);
+        let modified = match std::fs::symlink_metadata(&full) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("Cannot inspect {file}: {error}")),
+            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+                notice = Some("Not a regular file. Inspect it in the terminal.".into());
+                None
+            }
+            Ok(metadata) if metadata.len() > MAX_SIDE as u64 => {
+                notice = Some(SIDE_TOO_LARGE.into());
+                None
+            }
+            Ok(_) => {
+                let canonical = std::fs::canonicalize(&full).map_err(|error| error.to_string())?;
+                if !canonical.starts_with(&root) {
+                    return Err("Links outside the worktree are not accessible.".into());
+                }
+                let bytes = std::fs::read(&canonical)
+                    .map_err(|error| format!("Cannot read {file}: {error}"))?;
+                match decode_side(&bytes) {
+                    Ok(text) => Some(text),
+                    Err(error) => {
+                        notice = Some(error);
+                        None
+                    }
+                }
+            }
+        };
+        Ok(if notice.is_some() {
+            FileDiffSides {
+                original: None,
+                modified: None,
+                notice,
+            }
+        } else {
+            FileDiffSides {
+                original,
+                modified,
+                notice: None,
+            }
+        })
     }
     pub fn commit_worktree(worktree_path: &str, message: &str) -> Result<String, String> {
         let path = Self::directory(worktree_path)?;
@@ -328,6 +413,18 @@ impl GitManager {
 
         Ok(())
     }
+}
+
+const SIDE_TOO_LARGE: &str =
+    "This file is too large for the side-by-side view. The patch view is shown instead.";
+
+fn decode_side(bytes: &[u8]) -> Result<String, String> {
+    let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
+    if bytes.contains(&0) {
+        return Err("Binary file. The side-by-side view only shows text.".into());
+    }
+    String::from_utf8(bytes.to_vec())
+        .map_err(|_| "This file is not UTF-8 text. The patch view is shown instead.".into())
 }
 
 fn path_occurrences(entries: &[StatusEntry]) -> HashMap<String, usize> {

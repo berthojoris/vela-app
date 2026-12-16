@@ -153,6 +153,24 @@ pub fn read(root: &str, path: &str) -> Result<TextFile, String> {
     decode(&read_bytes(&resolve(root, path)?)?)
 }
 
+/// Canonical parent directory and file name of an editor file. Only the parent has to exist,
+/// so a watched file can be deleted and recreated without losing its watch.
+pub fn watch_location(root: &str, relative: &str) -> Result<(PathBuf, String), String> {
+    let relative = relative.trim_end_matches('/');
+    let (parent, name) = match relative.rsplit_once('/') {
+        Some((parent, name)) => (parent, name),
+        None => ("", relative),
+    };
+    if name.is_empty() || name == "." || name == ".." || name.eq_ignore_ascii_case(".git") {
+        return Err("Choose a file inside the Explorer folder.".into());
+    }
+    let directory = resolve(root, parent)?;
+    if !directory.is_dir() {
+        return Err("The file's folder is not accessible.".into());
+    }
+    Ok((directory, name.to_owned()))
+}
+
 struct TemporaryFile(PathBuf);
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
@@ -175,7 +193,7 @@ pub fn save(
     let path = resolve(root, relative)?;
     let original = read_bytes(&path)?;
     if revision(&original) != expected_revision {
-        return Err("The file changed on disk. Your edits are kept. Reopen the file after closing it to load the disk version, or copy your edits before resolving the conflict.".into());
+        return Err("The file changed on disk. Your edits are kept. Compare, reload the disk version, or keep your edits from the editor banner.".into());
     }
     let document = decode(&original)?;
     if content.contains('\0') || content.contains('\r') {
@@ -272,6 +290,20 @@ mod tests {
         assert!(save(f.root(), "text.txt", "overwrite", &saved.revision).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), "external");
         assert_eq!(list(f.root(), "").unwrap().entries.len(), 1);
+    }
+
+    #[test]
+    fn watch_location_resolves_parent_and_rejects_escapes() {
+        let f = Fixture::new();
+        fs::create_dir(f.0.join("logs")).unwrap();
+        let (dir, name) = watch_location(f.root(), "logs/app.log").unwrap();
+        assert_eq!(dir, fs::canonicalize(f.0.join("logs")).unwrap());
+        assert_eq!(name, "app.log");
+        // The file itself may not exist yet.
+        assert!(watch_location(f.root(), "missing.txt").is_ok());
+        assert!(watch_location(f.root(), "../outside.txt").is_err());
+        assert!(watch_location(f.root(), ".git/config").is_err());
+        assert!(watch_location(f.root(), "").is_err());
     }
 
     #[test]

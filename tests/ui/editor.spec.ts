@@ -5,6 +5,8 @@ for (const viewport of [
   { width: 800, height: 550 },
 ]) {
   test(`file explorer and editor at ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
+    // The dev server compiles Monaco on first use, which can take longer than the default wait.
+    test.setTimeout(150000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.setViewportSize(viewport);
@@ -50,8 +52,10 @@ for (const viewport of [
     await expect(page.getByRole('tab', { name: 'App.tsx' })).toHaveCount(0);
     await file.dblclick();
     const editor = page.getByRole('textbox', { name: 'Edit src/App.tsx' });
-    await expect(editor).toBeVisible();
-    await editor.click();
+    const editorText = page.getByTestId('monaco-host').locator('.view-lines');
+    await expect(editor).toBeAttached({ timeout: 60000 });
+    await expect(editorText).toContainText('Welcome to Vela');
+    await editorText.click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('// edited in Vela');
     await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
@@ -69,15 +73,15 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Terminal', exact: true }).click();
     await expect(page.getByText('No Active Terminals', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Editor/ }).click();
-    await expect(editor).toContainText('// edited in Vela');
+    await expect(editorText).toContainText('// edited in Vela');
     await page.screenshot({ path: info.outputPath('editor.png'), fullPage: true });
-    await editor.click();
+    await editorText.click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' unsaved');
     await page.keyboard.press('Control+w');
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(editor).toContainText('unsaved');
+    await expect(editorText).toContainText('unsaved');
     await page.getByLabel('Close src/App.tsx', { exact: true }).click();
     await page.getByRole('button', { name: "Don't Save", exact: true }).click();
     await expect(page.getByRole('tab', { name: 'App.tsx' })).toHaveCount(0);

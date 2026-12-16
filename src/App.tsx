@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { TitleBar } from './components/layout/TitleBar';
 import { TabBar } from './components/tabs/TabBar';
 import { TerminalGrid } from './components/terminal/TerminalGrid';
@@ -15,10 +15,15 @@ import { useNoticeStore } from './stores/useNoticeStore';
 import { tauriIpc } from './lib/tauriIpc';
 import { useTerminalStore } from './stores/useTerminalStore';
 import { useWorktreeStore } from './stores/useWorktreeStore';
+import { usePushToRepoStore } from './stores/usePushToRepoStore';
 import { useDiffStore } from './stores/useDiffStore';
 import { EditorWorkspace } from './components/editor/EditorWorkspace';
 import { selectActiveEditorRoot, useEditorStore } from './stores/useEditorStore';
 import { Files, Terminal } from 'lucide-react';
+import { Codicon } from './components/icons/FileIcons';
+const SettingsModal = lazy(() =>
+  import('./components/modals/SettingsModal').then((module) => ({ default: module.SettingsModal }))
+);
 
 export const App: React.FC = () => {
   const [isCreateWorktreeOpen, setIsCreateWorktreeOpen] = useState(false);
@@ -26,6 +31,7 @@ export const App: React.FC = () => {
   const [modalInitialProfileId, setModalInitialProfileId] = useState<string | undefined>(undefined);
   const [isCloseAllModalOpen, setIsCloseAllModalOpen] = useState(false);
   const [isClosingAllTabs, setIsClosingAllTabs] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const closingAllGuardRef = useRef(false);
   const fetchProfiles = useTerminalStore((state) => state.fetchProfiles);
   const sessionCount = useTerminalStore((state) => state.sessions.length);
@@ -69,6 +75,19 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === ',') {
+        if (document.querySelector('[aria-modal="true"]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setIsSettingsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  useEffect(() => {
     // 1. Fetch available shells and agents
     fetchProfiles();
 
@@ -97,6 +116,26 @@ export const App: React.FC = () => {
       unlisten?.();
       window.removeEventListener('unhandledrejection', handleRejection);
       window.removeEventListener('error', handleError);
+    };
+  }, []);
+
+  // Push status events can arrive for any worktree, so listen once at the app shell
+  // instead of inside the sidebar panel that may unmount on a tab switch.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void tauriIpc
+      .onPushToRepoStatus((event) => {
+        usePushToRepoStore.getState().setStage(event.worktreePath, event.stage);
+      })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch((error) => useNoticeStore.getState().report('Unable to subscribe to push status', error));
+    return () => {
+      disposed = true;
+      unlisten?.();
     };
   }, []);
 
@@ -194,6 +233,15 @@ export const App: React.FC = () => {
             )}
             <div className="ml-auto flex items-center gap-0.5 mr-1 shrink-0">
               <IdeLauncherButtons />
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                aria-label="Settings"
+                title="Settings (Ctrl+,)"
+                className="h-6 w-6 rounded flex items-center justify-center text-orca-muted hover:text-white hover:bg-orca-hover"
+              >
+                <Codicon name="settings-gear" className="text-[14px]" />
+              </button>
             </div>
           </div>
           <EditorWorkspace />
@@ -239,6 +287,11 @@ export const App: React.FC = () => {
       />
       <CreateWorktreeModal isOpen={isCreateWorktreeOpen} onClose={() => setIsCreateWorktreeOpen(false)} />
       <DiffViewerModal />
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal onClose={() => setIsSettingsOpen(false)} />
+        </Suspense>
+      )}
       {isCloseAllModalOpen && (
         <CloseAllTabsModal
           isOpen={isCloseAllModalOpen}

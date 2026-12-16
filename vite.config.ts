@@ -1,14 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { iconThemeAssets } from './build/iconThemeAssets';
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), iconThemeAssets()],
   clearScreen: false,
+  worker: {
+    format: 'es',
+  },
   build: {
+    // Monaco is one lazily loaded chunk (~4 MB before compression) that only loads with the editor.
+    chunkSizeWarningLimit: 5000,
     rollupOptions: {
       output: {
         manualChunks(id) {

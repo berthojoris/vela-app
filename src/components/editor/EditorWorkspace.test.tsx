@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import { EditorWorkspace } from './EditorWorkspace';
 import { useEditorStore } from '../../stores/useEditorStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
 const ipc = vi.hoisted(() => ({
   readTextFile: vi.fn(),
@@ -9,17 +10,29 @@ const ipc = vi.hoisted(() => ({
   setUnsavedEditorChanges: vi.fn(async () => {}),
   onCloseBlockedByUnsavedFiles: vi.fn(),
   closeWindow: vi.fn(async () => {}),
+  setWatchedFiles: vi.fn(async () => {}),
+  onFileChanged: vi.fn(),
 }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 vi.mock('./CodeEditor', () => ({
-  CodeEditor: ({ document: doc, active }: { document: { id: string; content: string }; active: boolean }) =>
-    active ? (
+  CodeEditor: ({
+    documents,
+    activeDocumentId,
+    shown,
+  }: {
+    documents: Array<{ id: string; content: string }>;
+    activeDocumentId: string | null;
+    shown: boolean;
+  }) => {
+    const doc = documents.find((item) => item.id === activeDocumentId);
+    return shown && doc ? (
       <textarea
         aria-label="Code"
         value={doc.content}
         onChange={(e) => useEditorStore.getState().updateContent(doc.id, e.target.value)}
       />
-    ) : null,
+    ) : null;
+  },
 }));
 beforeEach(async () => {
   useEditorStore.setState(useEditorStore.getInitialState());
@@ -32,6 +45,9 @@ beforeEach(async () => {
   ipc.setUnsavedEditorChanges.mockClear();
   ipc.onCloseBlockedByUnsavedFiles.mockReset().mockResolvedValue(() => {});
   ipc.closeWindow.mockClear();
+  ipc.setWatchedFiles.mockClear();
+  ipc.onFileChanged.mockReset().mockResolvedValue(() => {});
+  useSettingsStore.setState(useSettingsStore.getInitialState());
   await useEditorStore.getState().openFile('C:/repo', 'a.ts');
 });
 
@@ -134,4 +150,74 @@ it('switches open editor tabs with Ctrl+Tab, Ctrl+Shift+Tab, and Ctrl+1..9 when 
 
   fireEvent.keyDown(window, { key: '1', ctrlKey: true });
   expect(useEditorStore.getState().activeDocumentId).toBe(docs[2].id);
+});
+
+it('watches open files and reloads a clean file when it changes on disk', async () => {
+  render(<EditorWorkspace />);
+  await screen.findByLabelText('Code');
+  await waitFor(() => expect(ipc.setWatchedFiles).toHaveBeenLastCalledWith([{ root: 'C:/repo', path: 'a.ts' }]));
+  ipc.readTextFile.mockResolvedValueOnce({
+    content: 'log line 1\nlog line 2',
+    revision: 'v2',
+    line_ending: 'LF',
+    has_bom: false,
+  });
+  await act(async () => {
+    await ipc.onFileChanged.mock.calls[0][0]({ root: 'C:/repo', path: 'a.ts', exists: true });
+  });
+  await waitFor(() =>
+    expect((screen.getByLabelText('Code') as HTMLTextAreaElement).value).toBe('log line 1\nlog line 2')
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(useEditorStore.getState().documents[0].revision).toBe('v2');
+});
+
+it('never overwrites unsaved edits when the file changes on disk and lets the user choose', async () => {
+  render(<EditorWorkspace />);
+  fireEvent.change(await screen.findByLabelText('Code'), { target: { value: 'my edits' } });
+  ipc.readTextFile.mockResolvedValue({ content: 'agent edits', revision: 'v2', line_ending: 'LF', has_bom: false });
+  await act(async () => {
+    await ipc.onFileChanged.mock.calls[0][0]({ root: 'C:/repo', path: 'a.ts', exists: true });
+  });
+  const banner = await screen.findByRole('alert');
+  expect(banner.textContent).toContain('changed on disk while you have unsaved edits');
+  expect((screen.getByLabelText('Code') as HTMLTextAreaElement).value).toBe('my edits');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Keep my edits' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(useEditorStore.getState().documents[0].revision).toBe('v2');
+  fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+  await waitFor(() => expect(ipc.saveTextFile).toHaveBeenCalledWith('C:/repo', 'a.ts', 'my edits', 'v2'));
+});
+
+it('reloads the disk version over unsaved edits only when asked', async () => {
+  render(<EditorWorkspace />);
+  fireEvent.change(await screen.findByLabelText('Code'), { target: { value: 'my edits' } });
+  ipc.readTextFile.mockResolvedValue({ content: 'agent edits', revision: 'v2', line_ending: 'LF', has_bom: false });
+  await act(async () => {
+    await ipc.onFileChanged.mock.calls[0][0]({ root: 'C:/repo', path: 'a.ts', exists: true });
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Reload from disk' }));
+  await waitFor(() => expect((screen.getByLabelText('Code') as HTMLTextAreaElement).value).toBe('agent edits'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('Saved');
+});
+
+it('reports a deleted file without closing its tab', async () => {
+  render(<EditorWorkspace />);
+  await screen.findByLabelText('Code');
+  await act(async () => {
+    await ipc.onFileChanged.mock.calls[0][0]({ root: 'C:/repo', path: 'a.ts', exists: false });
+  });
+  expect((await screen.findByRole('alert')).textContent).toContain('deleted on disk');
+  expect(useEditorStore.getState().documents).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('stops watching when the editor workspace unmounts', async () => {
+  const { unmount } = render(<EditorWorkspace />);
+  await screen.findByLabelText('Code');
+  unmount();
+  expect(ipc.setWatchedFiles).toHaveBeenLastCalledWith([]);
 });

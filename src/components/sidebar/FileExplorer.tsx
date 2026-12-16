@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderTree, Loader2, RefreshCw } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { errorMessage } from '../../lib/errors';
 import { fileKey, isDirty, useEditorStore } from '../../stores/useEditorStore';
-import { FileIcon } from '../editor/FileIcon';
+import { Codicon, FileIcon, FolderIcon } from '../icons/FileIcons';
 import type { FileEntry } from '../../types';
 import { explorerReducer } from '../../lib/explorerCache';
 import { useNoticeStore } from '../../stores/useNoticeStore';
@@ -201,23 +201,11 @@ export function FileExplorer({ root, enabled = true }: { root: string | null; en
           }}
         >
           {entry.is_dir ? (
-            open ? (
-              <ChevronDown className="w-3 h-3 shrink-0 text-orca-muted" />
-            ) : (
-              <ChevronRight className="w-3 h-3 shrink-0 text-orca-muted" />
-            )
+            <Codicon name={open ? 'chevron-down' : 'chevron-right'} className="w-3 text-[12px] text-orca-muted" />
           ) : (
             <span className="w-3 shrink-0" />
           )}
-          {entry.is_dir ? (
-            open ? (
-              <FolderOpen className="w-4 h-4 shrink-0 text-orca-accent" strokeWidth={1.6} />
-            ) : (
-              <Folder className="w-4 h-4 shrink-0 text-orca-accent" strokeWidth={1.6} />
-            )
-          ) : (
-            <FileIcon name={entry.name} />
-          )}
+          {entry.is_dir ? <FolderIcon name={entry.name} expanded={open} /> : <FileIcon name={entry.name} />}
           <span className="truncate">{entry.name}</span>
           {openingSet.has(id) && <Loader2 className="ml-auto w-3 h-3 shrink-0 animate-spin" />}
           {dirty && (
@@ -231,7 +219,7 @@ export function FileExplorer({ root, enabled = true }: { root: string | null; en
   return (
     <section aria-label="File Explorer" className="flex-1 min-h-0 flex flex-col">
       <div className="h-9 px-3 border-b border-orca-border flex items-center gap-2 shrink-0">
-        <FolderTree className="w-3.5 h-3.5 text-orca-accent" />
+        <Codicon name="files" className="text-[14px] text-orca-accent" />
         <h2 className="font-semibold text-white">Explorer</h2>
         <button
           title="Refresh files"
@@ -248,7 +236,7 @@ export function FileExplorer({ root, enabled = true }: { root: string | null; en
           }}
           className="ml-auto p-1 rounded hover:bg-orca-hover text-orca-muted hover:text-white disabled:opacity-40"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <Codicon name="refresh" className="block text-[14px]" />
         </button>
       </div>
       {root ? (
@@ -258,11 +246,7 @@ export function FileExplorer({ root, enabled = true }: { root: string | null; en
             onClick={() => toggle('')}
             className="h-9 px-3 flex items-center gap-1.5 bg-orca-card/30 border-b border-orca-border text-white shrink-0 text-left"
           >
-            {expanded.has('') ? (
-              <ChevronDown className="w-3 h-3 shrink-0" />
-            ) : (
-              <ChevronRight className="w-3 h-3 shrink-0" />
-            )}
+            <Codicon name={expanded.has('') ? 'chevron-down' : 'chevron-right'} className="w-3 text-[12px]" />
             <span className="font-semibold truncate">
               {root.replace(/\\/g, '/').split('/').filter(Boolean).pop() || root}
             </span>

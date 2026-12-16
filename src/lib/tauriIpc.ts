@@ -7,13 +7,16 @@ import {
   AgentType,
   DirectoryListing,
   TextFile,
+  FileChangeEvent,
   FileDiff,
+  FileDiffSides,
   GitBranch,
   GitWorktree,
   PushToRepoResult,
   PushToRepoStatusEvent,
   ShellProfile,
   TerminalSession,
+  WatchTarget,
   WorktreeChanges,
 } from '../types';
 
@@ -33,6 +36,15 @@ export const tauriIpc = {
   async saveTextFile(root: string, path: string, content: string, expectedRevision: string): Promise<TextFile> {
     if (!isTauri()) throw new Error('Saving requires the Vela desktop app.');
     return invoke<TextFile>('save_text_file', { root, path, content, expectedRevision });
+  },
+  /** Replaces the set of files watched for on-disk changes; an empty list stops watching. */
+  async setWatchedFiles(files: WatchTarget[]): Promise<void> {
+    if (!isTauri()) return;
+    await invoke('set_watched_files', { files });
+  },
+  onFileChanged(callback: (event: FileChangeEvent) => void): Promise<UnlistenFn> {
+    if (!isTauri()) return Promise.resolve(() => {});
+    return listen<FileChangeEvent>('file-changed', (event) => callback(event.payload));
   },
   // Close gating lives in Rust. Do not use getCurrentWindow().onCloseRequested: it makes
   // every close finish with a JS window.destroy() (needs core:window:allow-destroy) and
@@ -187,6 +199,12 @@ export const tauriIpc = {
   async getWorktreeDiff(worktreePath: string): Promise<FileDiff[]> {
     if (!isTauri()) return [];
     return await invoke<FileDiff[]>('get_worktree_diff', { worktreePath });
+  },
+
+  async getFileDiffSides(worktreePath: string, filePath: string, originalPath: string | null): Promise<FileDiffSides> {
+    if (!isTauri())
+      return { original: null, modified: null, notice: 'Side-by-side review requires the Vela desktop app.' };
+    return await invoke<FileDiffSides>('get_file_diff_sides', { worktreePath, filePath, originalPath });
   },
 
   async getWorktreeChanges(worktreePath: string): Promise<WorktreeChanges> {

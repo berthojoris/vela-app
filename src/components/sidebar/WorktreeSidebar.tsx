@@ -613,6 +613,7 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
             {activeWorktree && (
               <ChangedFilesPanel
                 worktreePath={activeWorktree.path}
+                worktreeId={activeWorktree.id}
                 branch={activeWorktree.branch}
                 refreshKey={statusRevision}
                 autoRefresh={autoGitStatus}

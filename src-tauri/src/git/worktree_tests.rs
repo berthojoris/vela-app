@@ -611,3 +611,76 @@ fn real_git_worktree_diff_commit_remove_lifecycle() {
     assert!(!file_untracked.exists());
     assert!(GitManager::get_worktree_diff(&path).unwrap().is_empty());
 }
+
+#[test]
+fn real_git_diff_sides_cover_modified_new_deleted_renamed_and_binary_files() {
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("vela-sides-{}", uuid::Uuid::new_v4())));
+    std::fs::create_dir_all(&scratch.0).unwrap();
+    let path = scratch.0.to_string_lossy().replace('\\', "/");
+    let run = |args: &[&str]| {
+        GitManager::checked(
+            GitManager::run(
+                GitManager::git_cmd().arg("-C").arg(&path).args(args),
+                256 * 1024,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    run(&["init", "-b", "main"]);
+    run(&["config", "user.name", "Vela Test"]);
+    run(&["config", "user.email", "vela-test@example.invalid"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    run(&["config", "core.autocrlf", "false"]);
+    let hooks = scratch.0.join(".hooks");
+    std::fs::create_dir(&hooks).unwrap();
+    run(&["config", "core.hooksPath", &hooks.to_string_lossy()]);
+    std::fs::write(scratch.0.join("edit.txt"), "before\n").unwrap();
+    std::fs::write(scratch.0.join("gone.txt"), "removed\n").unwrap();
+    std::fs::write(scratch.0.join("old-name.txt"), "moved\n").unwrap();
+    GitManager::commit_worktree(&path, "initial").unwrap();
+
+    std::fs::write(scratch.0.join("edit.txt"), "after\n").unwrap();
+    std::fs::write(scratch.0.join("new.txt"), "fresh\n").unwrap();
+    std::fs::remove_file(scratch.0.join("gone.txt")).unwrap();
+    run(&["mv", "old-name.txt", "new-name.txt"]);
+    std::fs::write(scratch.0.join("blob.bin"), [0u8, 1, 2]).unwrap();
+
+    let sides = |file: &str, original: Option<&str>| {
+        GitManager::get_file_diff_sides(&path, file, original).unwrap()
+    };
+    let edit = sides("edit.txt", None);
+    assert_eq!(edit.original.as_deref(), Some("before\n"));
+    assert_eq!(edit.modified.as_deref(), Some("after\n"));
+    assert_eq!(edit.notice, None);
+    let new = sides("new.txt", None);
+    assert_eq!(
+        (new.original, new.modified.as_deref()),
+        (None, Some("fresh\n"))
+    );
+    let gone = sides("gone.txt", None);
+    assert_eq!(
+        (gone.original.as_deref(), gone.modified),
+        (Some("removed\n"), None)
+    );
+    let renamed = GitManager::get_worktree_diff(&path)
+        .unwrap()
+        .into_iter()
+        .find(|file| file.path == "new-name.txt")
+        .expect("rename entry");
+    assert_eq!(renamed.original_path.as_deref(), Some("old-name.txt"));
+    let moved = sides("new-name.txt", renamed.original_path.as_deref());
+    assert_eq!(moved.original.as_deref(), Some("moved\n"));
+    assert_eq!(moved.modified.as_deref(), Some("moved\n"));
+    let binary = sides("blob.bin", None);
+    assert!(binary.notice.unwrap().contains("Binary"));
+    assert!(GitManager::get_file_diff_sides(&path, "../escape.txt", None).is_err());
+    assert!(GitManager::get_file_diff_sides(&path, ".git/config", None).is_err());
+}

@@ -1,11 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useWorktreeStore } from '../../stores/useWorktreeStore';
-import { worktree } from '../../test/helpers';
+import { pushEntry, worktree } from '../../test/helpers';
 import { WorktreeSidebar } from './WorktreeSidebar';
 import { useTerminalStore } from '../../stores/useTerminalStore';
 import { useEditorStore } from '../../stores/useEditorStore';
+import { usePushToRepoStore } from '../../stores/usePushToRepoStore';
 
 const ipc = vi.hoisted(() => ({ listWorktrees: vi.fn(), listDirectory: vi.fn(), selectDirectory: vi.fn() }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
@@ -13,6 +14,7 @@ beforeEach(() => {
   useWorktreeStore.setState(useWorktreeStore.getInitialState());
   useTerminalStore.setState(useTerminalStore.getInitialState());
   useEditorStore.setState(useEditorStore.getInitialState());
+  usePushToRepoStore.setState(usePushToRepoStore.getInitialState());
   ipc.listDirectory
     .mockReset()
     .mockResolvedValue({ entries: [{ name: 'README.md', path: 'README.md', is_dir: false }], truncated: false });
@@ -196,4 +198,33 @@ it('does not let a stale explorerRoot override the active editor or terminal roo
 
   useEditorStore.getState().setWorkspaceView('terminal');
   await waitFor(() => expect(ipc.listDirectory).toHaveBeenCalledWith('C:/TerminalProject', ''));
+});
+
+it('keeps a worktree push status visible when the active worktree changes', () => {
+  useWorktreeStore.setState({
+    repoPath: 'C:/A',
+    worktrees: [worktree('A'), worktree('B')],
+    activeWorktreeId: 'A',
+    autoGitStatus: false,
+  });
+  usePushToRepoStore.setState({
+    entries: {
+      'c:/a': pushEntry({
+        worktreePath: 'C:/A',
+        worktreeId: 'A',
+        branch: 'A',
+        status: 'running',
+        stage: 'generating',
+      }),
+    },
+  });
+
+  render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
+  expect(screen.getByText('Generating message with Codex…')).toBeTruthy();
+
+  act(() => useWorktreeStore.setState({ activeWorktreeId: 'B' }));
+  expect(screen.queryByText('Generating message with Codex…')).toBeNull();
+
+  act(() => useWorktreeStore.setState({ activeWorktreeId: 'A' }));
+  expect(screen.getByText('Generating message with Codex…')).toBeTruthy();
 });

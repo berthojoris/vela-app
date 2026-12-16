@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpFromLine, CheckCircle2, FileDiff as FileDiffIcon, Loader2, RefreshCw, X } from 'lucide-react';
-import { ChangedFile, PushToRepoResult, WorktreeChanges } from '../../types';
+import { ChangedFile, WorktreeChanges } from '../../types';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { errorMessage } from '../../lib/errors';
 import { useDiffStore } from '../../stores/useDiffStore';
-import { useWorktreeStore } from '../../stores/useWorktreeStore';
+import { normalizePath } from '../../stores/useWorktreeStore';
+import { usePushToRepoStore } from '../../stores/usePushToRepoStore';
 import { changeKey } from '../../lib/gitStatus';
 import { cacheChanges, getCachedChanges } from '../../lib/worktreeChangesCache';
 
 interface ChangedFilesPanelProps {
   worktreePath: string;
+  worktreeId?: string;
   branch: string;
   /** Changes only after a refresh that actually checked Git status; always reloads the list. */
   refreshKey: unknown;
@@ -35,18 +37,20 @@ function splitPath(path: string): { name: string; dir: string } {
 
 export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
   worktreePath,
+  worktreeId,
   branch,
   refreshKey,
   autoRefresh,
 }) => {
+  const worktreeKey = normalizePath(worktreePath);
+  const pushEntry = usePushToRepoStore((state) => state.entries[worktreeKey]);
+  const pushing = pushEntry?.status === 'running';
+  const pushStage = pushEntry?.stage ?? null;
+  const pushSuccess = pushEntry?.status === 'success' ? pushEntry.result : null;
+  const pushError = pushEntry?.status === 'error' ? pushEntry.error : null;
   const [changes, setChanges] = useState<WorktreeChanges | null>(() => getCachedChanges(worktreePath) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pushing, setPushing] = useState(false);
-  const [pushStage, setPushStage] = useState<'generating' | 'pushing' | null>(null);
-  const [pushError, setPushError] = useState<string | null>(null);
-  const [pushSuccess, setPushSuccess] = useState<PushToRepoResult | null>(null);
-  const pushingRef = useRef(false);
   const request = useRef(0);
   const openDiffModal = useDiffStore((state) => state.openDiffModal);
 
@@ -72,28 +76,24 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
     setChanges(getCachedChanges(worktreePath) ?? null);
     setError(null);
     setLoading(false);
-    setPushError(null);
-    setPushSuccess(null);
   }, [worktreePath]);
 
+  // Reload the list when a push finishes while this panel is open. The first run only
+  // records the current value, so switching back to an already-finished push does not
+  // trigger an extra Git read.
+  const pushFinishedAt = pushEntry?.finishedAt ?? null;
+  const seenPush = useRef<{ path: string; at: number | null } | null>(null);
   useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    void tauriIpc
-      .onPushToRepoStatus?.((event) => {
-        if (active && event.worktreePath === worktreePath) {
-          setPushStage(event.stage);
-        }
-      })
-      .then((fn) => {
-        if (active) unlisten = fn;
-        else fn();
-      });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, [worktreePath]);
+    const current = { path: worktreePath, at: pushFinishedAt };
+    const seen = seenPush.current;
+    if (!seen || seen.path !== worktreePath) {
+      seenPush.current = current;
+      return;
+    }
+    if (!pushFinishedAt || pushFinishedAt === seen.at) return;
+    seenPush.current = current;
+    void load();
+  }, [load, pushFinishedAt, worktreePath]);
 
   // Opening or switching worktrees loads only while the auto-check is ON; a status-checked
   // refresh (manual ↻, or the switch being turned ON) always reloads.
@@ -128,31 +128,13 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
   const deletions = files.reduce((sum, f) => sum + f.deletions, 0);
   const noChanges = changes !== null && total === 0;
 
-  const handlePushToRepo = async () => {
-    if (pushingRef.current || noChanges) return;
-    pushingRef.current = true;
-    setPushing(true);
-    setPushStage('generating');
-    setPushError(null);
-    setPushSuccess(null);
-    try {
-      const result = await tauriIpc.pushToRepo(worktreePath);
-      setPushSuccess(result);
-      try {
-        await load();
-        await useWorktreeStore.getState().refreshWorktrees?.();
-      } catch (err) {
-        setPushError(`Push succeeded, but the workspace could not refresh: ${errorMessage(err)}`);
-      }
-    } catch (err) {
-      setPushError(errorMessage(err, 'Failed to commit and push changes.'));
-      // Git may already have staged or committed changes even if the push failed.
-      await load();
-    } finally {
-      pushingRef.current = false;
-      setPushing(false);
-      setPushStage(null);
-    }
+  const handlePushToRepo = () => {
+    if (pushing || noChanges) return;
+    void usePushToRepoStore.getState().startPush({
+      worktreePath,
+      worktreeId: worktreeId ?? null,
+      branch,
+    });
   };
 
   const pushLabel = !pushing
@@ -169,15 +151,17 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
       <div className="px-2.5 py-2 border-b border-orca-border/60 shrink-0 space-y-1.5">
         <button
           type="button"
-          onClick={() => {
-            void handlePushToRepo();
-          }}
+          onClick={handlePushToRepo}
           disabled={pushing || noChanges}
           className="w-full h-7 px-2.5 rounded border border-orca-accent/40 bg-orca-accent/15 hover:bg-orca-accent/25 text-white text-[11px] font-medium flex items-center justify-between gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           title={
             noChanges
               ? 'No changes to commit and push'
-              : `Generate commit message with opencode run and push to ${branch} via opencode acp`
+              : pushing
+                ? pushStage === 'pushing'
+                  ? `Committing and pushing to ${branch}…`
+                  : `Generating commit message with Codex for ${branch}…`
+                : `Generate commit message with Codex and push to ${branch}`
           }
           aria-label="Push To Repo"
         >
@@ -202,7 +186,7 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
             <span className="break-words min-w-0">{pushError}</span>
             <button
               type="button"
-              onClick={() => setPushError(null)}
+              onClick={() => usePushToRepoStore.getState().dismiss(worktreePath)}
               className="text-red-300/70 hover:text-red-200 shrink-0 cursor-pointer"
               aria-label="Dismiss push error"
             >
@@ -224,7 +208,7 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setPushSuccess(null)}
+              onClick={() => usePushToRepoStore.getState().dismiss(worktreePath)}
               className="text-orca-emerald/70 hover:text-orca-emerald shrink-0 cursor-pointer"
               aria-label="Dismiss push notice"
             >

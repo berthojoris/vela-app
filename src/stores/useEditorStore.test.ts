@@ -130,3 +130,59 @@ it('releases duplicate store strings while a live editor is registered and saves
   expect(isDirty(useEditorStore.getState().documents[0])).toBe(false);
   unregister();
 });
+
+it('reloads a clean live document through its editor and ignores the watcher echo of its own save', async () => {
+  await useEditorStore.getState().openFile('C:/repo', 'app.log');
+  const id = fileKey('C:/repo', 'app.log');
+  const replaceContent = vi.fn();
+  const unregister = useEditorStore.getState().registerEditor(id, {
+    readSnapshot: () => ({ content: 'original\n', commitSave: () => false }),
+    replaceContent,
+  });
+  ipc.readTextFile.mockResolvedValueOnce(file);
+  await useEditorStore.getState().handleDiskChange({ root: 'C:/repo', path: 'app.log', exists: true });
+  expect(replaceContent).not.toHaveBeenCalled();
+
+  ipc.readTextFile.mockResolvedValueOnce({ ...file, content: 'original\nmore\n', revision: 'v3' });
+  await useEditorStore.getState().handleDiskChange({ root: 'C:/repo', path: 'app.log', exists: true });
+  expect(replaceContent).toHaveBeenCalledWith('original\nmore\n');
+  const doc = useEditorStore.getState().documents[0];
+  expect(doc).toMatchObject({ revision: 'v3', diskChange: null, dirty: false, content: '' });
+  unregister();
+});
+
+it('flags instead of reloading when auto reload is off, the file is dirty, or a save hits a conflict', async () => {
+  const { useSettingsStore } = await import('./useSettingsStore');
+  await useEditorStore.getState().openFile('C:/repo', 'a.ts');
+  const id = fileKey('C:/repo', 'a.ts');
+  useSettingsStore.getState().updateEditor({ autoReload: false });
+  ipc.readTextFile.mockResolvedValueOnce({ ...file, content: 'changed', revision: 'v9' });
+  await useEditorStore.getState().handleDiskChange({ root: 'C:/repo', path: 'a.ts', exists: true });
+  expect(useEditorStore.getState().documents[0]).toMatchObject({ diskChange: 'modified', content: 'original\n' });
+  useSettingsStore.getState().updateEditor({ autoReload: true });
+
+  useEditorStore.getState().dismissDiskChange(id);
+  useEditorStore.getState().updateContent(id, 'draft');
+  ipc.saveTextFile.mockRejectedValueOnce(
+    'The file changed on disk. Your edits are kept. Compare, reload the disk version, or keep your edits from the editor banner.'
+  );
+  expect(await useEditorStore.getState().saveFile(id)).toBe(false);
+  expect(useEditorStore.getState().documents[0]).toMatchObject({ diskChange: 'modified', content: 'draft' });
+});
+
+it('waits for an in-flight save before judging a watcher event', async () => {
+  await useEditorStore.getState().openFile('C:/repo', 'a.ts');
+  const id = fileKey('C:/repo', 'a.ts');
+  useEditorStore.getState().updateContent(id, 'saved text');
+  let finish!: (value: TextFile) => void;
+  ipc.saveTextFile.mockReturnValueOnce(new Promise<TextFile>((resolve) => (finish = resolve)));
+  const saving = useEditorStore.getState().saveFile(id);
+  ipc.readTextFile.mockResolvedValueOnce({ ...file, content: 'saved text', revision: 'v2' });
+  const check = useEditorStore.getState().handleDiskChange({ root: 'C:/repo', path: 'a.ts', exists: true });
+  finish({ ...file, content: 'saved text', revision: 'v2' });
+  await saving;
+  await check;
+  expect(useEditorStore.getState().documents[0].revision).toBe('v2');
+  expect(useEditorStore.getState().documents[0].diskChange ?? null).toBeNull();
+  expect(isDirty(useEditorStore.getState().documents[0])).toBe(false);
+});

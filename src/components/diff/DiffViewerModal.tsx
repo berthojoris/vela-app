@@ -1,6 +1,8 @@
 import { useShallow } from 'zustand/react/shallow';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { useDiffStore } from '../../stores/useDiffStore';
+import { useSettingsStore, type ReviewDiffView } from '../../stores/useSettingsStore';
+import { Codicon } from '../icons/FileIcons';
 import { useDialog } from '../../lib/useDialog';
 import { changeKey } from '../../lib/gitStatus';
 import { FileDiff } from '../../types';
@@ -20,7 +22,19 @@ import {
   RotateCcw,
 } from 'lucide-react';
 
+const ReviewDiffEditor = lazy(() =>
+  import('./ReviewDiffEditor').then((module) => ({ default: module.ReviewDiffEditor }))
+);
+
+const REVIEW_VIEWS: Array<[ReviewDiffView, string, string]> = [
+  ['split', 'Split', 'split-horizontal'],
+  ['inline', 'Inline', 'diff'],
+  ['patch', 'Patch', 'list-flat'],
+];
+
 export const DiffViewerModal: React.FC = () => {
+  const reviewDiffView = useSettingsStore((state) => state.reviewDiffView);
+  const setReviewDiffView = useSettingsStore((state) => state.setReviewDiffView);
   const {
     isOpen,
     worktreePath,
@@ -149,6 +163,22 @@ export const DiffViewerModal: React.FC = () => {
   }, [selectedFile?.diff_content]);
 
   if (!isOpen) return null;
+
+  const patchView = (
+    <>
+      {isDiffTruncated && (
+        <div className="mb-2 p-2 bg-orca-amber/10 border border-orca-amber/30 rounded text-amber-300 text-[11px]">
+          Note: This diff is large ({totalDiffLineCount} lines). Displaying the first {MAX_DIFF_LINES} lines for optimal
+          performance.
+        </div>
+      )}
+      {renderedDiffLines ?? (
+        <div className="text-orca-muted italic p-6 text-center">
+          {selectedFile?.diff_content || 'No diff content available for this file.'}
+        </div>
+      )}
+    </>
+  );
 
   const handleCommitSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -524,6 +554,29 @@ export const DiffViewerModal: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2 font-mono shrink-0">
+                        <div
+                          role="group"
+                          aria-label="Diff view"
+                          className="flex items-center rounded border border-orca-border overflow-hidden font-sans"
+                        >
+                          {REVIEW_VIEWS.map(([view, label, icon]) => (
+                            <button
+                              key={view}
+                              type="button"
+                              aria-pressed={reviewDiffView === view}
+                              title={`${label} view`}
+                              onClick={() => setReviewDiffView(view)}
+                              className={`h-5 px-1.5 flex items-center gap-1 text-[10px] ${
+                                reviewDiffView === view
+                                  ? 'bg-orca-hover text-white'
+                                  : 'text-orca-muted hover:text-white hover:bg-orca-hover/60'
+                              }`}
+                            >
+                              <Codicon name={icon} className="text-[12px]" />
+                              {label}
+                            </button>
+                          ))}
+                        </div>
                         {selectedFile.additions > 0 && (
                           <span className="text-orca-emerald">+{selectedFile.additions} added</span>
                         )}
@@ -534,25 +587,39 @@ export const DiffViewerModal: React.FC = () => {
                     </div>
 
                     {/* Diff Code Viewer */}
-                    <div className="flex-1 overflow-auto p-3 font-mono text-[12px] leading-relaxed select-text">
-                      {selectedFile.rollback_error && (
-                        <p role="status" className="mb-2 text-orca-amber">
-                          {selectedFile.rollback_error}
-                        </p>
-                      )}
-                      {isDiffTruncated && (
-                        <div className="mb-2 p-2 bg-orca-amber/10 border border-orca-amber/30 rounded text-amber-300 text-[11px]">
-                          Note: This diff is large ({totalDiffLineCount} lines). Displaying the first {MAX_DIFF_LINES}{' '}
-                          lines for optimal performance.
-                        </div>
-                      )}
-
-                      {renderedDiffLines ?? (
-                        <div className="text-orca-muted italic p-6 text-center">
-                          {selectedFile.diff_content || 'No diff content available for this file.'}
-                        </div>
-                      )}
-                    </div>
+                    {reviewDiffView === 'patch' || !worktreePath ? (
+                      <div className="flex-1 overflow-auto p-3 font-mono text-[12px] leading-relaxed select-text">
+                        {selectedFile.rollback_error && (
+                          <p role="status" className="mb-2 text-orca-amber">
+                            {selectedFile.rollback_error}
+                          </p>
+                        )}
+                        {patchView}
+                      </div>
+                    ) : (
+                      <div className="flex-1 min-h-0 flex flex-col">
+                        {selectedFile.rollback_error && (
+                          <p role="status" className="px-3 py-1.5 text-orca-amber border-b border-orca-border">
+                            {selectedFile.rollback_error}
+                          </p>
+                        )}
+                        <Suspense
+                          fallback={
+                            <p role="status" className="p-4 text-orca-muted">
+                              Loading diff editor…
+                            </p>
+                          }
+                        >
+                          <ReviewDiffEditor
+                            key={changeKey(selectedFile)}
+                            worktreePath={worktreePath}
+                            file={selectedFile}
+                            inline={reviewDiffView === 'inline'}
+                            fallback={patchView}
+                          />
+                        </Suspense>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center text-orca-muted p-8 text-center">

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import { deferred, file } from '../../test/helpers';
 import { useDiffStore } from '../../stores/useDiffStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import { DiffViewerModal } from './DiffViewerModal';
 
 const ipc = vi.hoisted(() => ({
@@ -11,9 +12,15 @@ const ipc = vi.hoisted(() => ({
   rollbackWorktreeFile: vi.fn(),
 }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
+vi.mock('./ReviewDiffEditor', () => ({
+  ReviewDiffEditor: ({ file, inline }: { file: { path: string }; inline: boolean }) => (
+    <div data-testid="review-diff-editor">{`${inline ? 'inline' : 'split'}:${file.path}`}</div>
+  ),
+}));
 
 beforeEach(() => {
   Object.values(ipc).forEach((mock) => mock.mockReset());
+  useSettingsStore.setState({ reviewDiffView: 'patch' });
   const changed = file('a.txt');
   useDiffStore.setState({
     ...useDiffStore.getInitialState(),
@@ -82,4 +89,16 @@ it('preserves addition and rename status when combined with modification', () =>
   render(<DiffViewerModal />);
   expect(screen.getByTitle('Status: AM').textContent).toBe('ADD');
   expect(screen.getByTitle('Status: RM').textContent).toBe('REN');
+});
+
+it('reviews the selected file in the Monaco diff editor and remembers the chosen view', async () => {
+  useSettingsStore.setState({ reviewDiffView: 'split' });
+  render(<DiffViewerModal />);
+  expect((await screen.findByTestId('review-diff-editor')).textContent).toBe('split:a.txt');
+  fireEvent.click(screen.getByRole('button', { name: 'Inline' }));
+  expect((await screen.findByTestId('review-diff-editor')).textContent).toBe('inline:a.txt');
+  fireEvent.click(screen.getByRole('button', { name: 'Patch' }));
+  expect(screen.queryByTestId('review-diff-editor')).toBeNull();
+  expect(screen.getByText('+change').closest('.select-text')).toBeTruthy();
+  expect(useSettingsStore.getState().reviewDiffView).toBe('patch');
 });

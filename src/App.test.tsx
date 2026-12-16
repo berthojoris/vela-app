@@ -3,15 +3,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { useWorktreeStore } from './stores/useWorktreeStore';
+import { usePushToRepoStore } from './stores/usePushToRepoStore';
 import { useDiffStore } from './stores/useDiffStore';
 import { useTerminalStore } from './stores/useTerminalStore';
 import { useEditorStore } from './stores/useEditorStore';
 import { worktree } from './test/helpers';
-import type { GitWorktree } from './types';
+import type { GitWorktree, PushToRepoStatusEvent } from './types';
 
 const ipc = vi.hoisted(() => ({
   getShellProfiles: vi.fn(async () => []),
   onAppError: vi.fn(async () => () => {}),
+  onPushToRepoStatus: vi.fn(async (_callback: (event: PushToRepoStatusEvent) => void) => () => {}),
   findGitRepo: vi.fn(async (_cwd: string): Promise<string | null> => null),
   listWorktrees: vi.fn(async (_root: string): Promise<GitWorktree[]> => []),
   readWorktreeBranches: vi.fn(async () => [] as (string | null)[]),
@@ -175,7 +177,7 @@ it('keeps the terminal workspace laid out without display:none while viewing the
   });
 
   const view = render(<App />);
-  const hiddenWorkspace = view.container.querySelector('[aria-hidden="true"]') as HTMLElement | null;
+  const hiddenWorkspace = view.container.querySelector('[inert]') as HTMLElement | null;
   expect(hiddenWorkspace).not.toBeNull();
   expect(hiddenWorkspace!.classList.contains('hidden')).toBe(false);
   expect(hiddenWorkspace!.classList.contains('invisible')).toBe(true);
@@ -315,4 +317,41 @@ it('syncs the active repository with the active editor tab and restores terminal
   });
   await waitFor(() => expect(useWorktreeStore.getState().repoPath).toBe('C:/ProjectA'));
   expect(useWorktreeStore.getState().activeSessionCwd).toBe('C:/ProjectA');
+});
+
+it('routes push status events into the shared store', async () => {
+  useWorktreeStore.setState(useWorktreeStore.getInitialState());
+  usePushToRepoStore.setState(usePushToRepoStore.getInitialState());
+  useTerminalStore.setState(useTerminalStore.getInitialState());
+  useDiffStore.setState(useDiffStore.getInitialState());
+  useEditorStore.setState(useEditorStore.getInitialState());
+  ipc.onPushToRepoStatus.mockClear();
+
+  await act(async () => {
+    render(<App />);
+  });
+  await waitFor(() => expect(ipc.onPushToRepoStatus).toHaveBeenCalled());
+
+  const listener = ipc.onPushToRepoStatus.mock.calls[0][0];
+  act(() => {
+    usePushToRepoStore.setState({
+      entries: {
+        'c:/repo': {
+          worktreePath: 'C:/Repo',
+          worktreePathKey: 'c:/repo',
+          worktreeId: null,
+          branch: 'main',
+          status: 'running',
+          stage: 'generating',
+          result: null,
+          error: null,
+          startedAt: 1,
+          finishedAt: null,
+        },
+      },
+    });
+    listener({ worktreePath: 'C:/Repo', stage: 'pushing' });
+  });
+
+  expect(usePushToRepoStore.getState().entries['c:/repo'].stage).toBe('pushing');
 });

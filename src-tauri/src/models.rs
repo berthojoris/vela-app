@@ -77,6 +77,32 @@ pub struct FileDiff {
     pub deletions: usize,
     pub diff_content: String,
     pub rollback_error: Option<String>,
+    /// Source path of a rename or copy; `None` for every other status.
+    pub original_path: Option<String>,
+}
+
+/// Full text of both sides of one changed file, for the side-by-side review editor.
+/// `notice` explains why a side is unavailable (binary, not UTF-8, or too large).
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct FileDiffSides {
+    pub original: Option<String>,
+    pub modified: Option<String>,
+    pub notice: Option<String>,
+}
+
+/// An open editor file whose on-disk changes the frontend wants to hear about.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Hash)]
+pub struct WatchTarget {
+    pub root: String,
+    pub path: String,
+}
+
+/// Payload of the `file-changed` event. `root` and `path` echo the watched target verbatim.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct FileChangeEvent {
+    pub root: String,
+    pub path: String,
+    pub exists: bool,
 }
 
 /// Lightweight changed-file entry for the sidebar: status and line counts, no patch text.

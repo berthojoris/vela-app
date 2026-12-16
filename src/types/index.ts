@@ -41,6 +41,28 @@ export interface FileDiff {
   deletions: number;
   diff_content: string;
   rollback_error: string | null;
+  /** Source path of a rename or copy; `null` for every other status. */
+  original_path: string | null;
+}
+
+/** Full text of both sides of one changed file. `notice` explains a missing side. */
+export interface FileDiffSides {
+  original: string | null;
+  modified: string | null;
+  notice: string | null;
+}
+
+/** An open editor file whose on-disk changes the frontend wants to hear about. */
+export interface WatchTarget {
+  root: string;
+  path: string;
+}
+
+/** Payload of the `file-changed` event; `root`/`path` echo the watched target verbatim. */
+export interface FileChangeEvent {
+  root: string;
+  path: string;
+  exists: boolean;
 }
 
 /** Lightweight changed-file entry for the sidebar: status and line counts, no patch text. */
@@ -90,7 +112,29 @@ export interface PushToRepoResult {
   output: string;
 }
 
+export type PushToRepoStage = 'generating' | 'pushing';
+
 export interface PushToRepoStatusEvent {
   worktreePath: string;
-  stage: 'generating' | 'pushing';
+  stage: PushToRepoStage;
+}
+
+export type PushToRepoRunState = 'running' | 'success' | 'error';
+
+/**
+ * Frontend-only push state. The store keys these by worktree path so switching
+ * terminal tabs never loses an in-flight push or its result.
+ */
+export interface PushToRepoEntry {
+  worktreePath: string;
+  /** Normalized worktree path, used as the store key and for event matching. */
+  worktreePathKey: string;
+  worktreeId: string | null;
+  branch: string;
+  status: PushToRepoRunState;
+  stage: PushToRepoStage | null;
+  result: PushToRepoResult | null;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
 }

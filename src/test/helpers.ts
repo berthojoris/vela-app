@@ -1,4 +1,4 @@
-import { FileDiff, GitWorktree, TerminalSession } from '../types';
+import { FileDiff, GitWorktree, PushToRepoEntry, TerminalSession } from '../types';
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -16,6 +16,7 @@ export const file = (path: string): FileDiff => ({
   deletions: 0,
   diff_content: '+change',
   rollback_error: null,
+  original_path: null,
 });
 export const session = (id: string): TerminalSession => ({
   id,
@@ -40,3 +41,19 @@ export const worktree = (id: string, path = `C:/${id}`): GitWorktree => ({
   status_error: null,
   active_agent_name: null,
 });
+export const pushEntry = (overrides: Partial<PushToRepoEntry> = {}): PushToRepoEntry => {
+  const worktreePath = overrides.worktreePath ?? 'C:/repo';
+  return {
+    worktreePath,
+    worktreePathKey: worktreePath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(),
+    worktreeId: null,
+    branch: 'main',
+    status: 'running',
+    stage: 'generating',
+    result: null,
+    error: null,
+    startedAt: 1,
+    finishedAt: null,
+    ...overrides,
+  };
+};

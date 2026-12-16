@@ -3,7 +3,11 @@ import { tauriIpc } from '../lib/tauriIpc';
 import { errorMessage } from '../lib/errors';
 import { useNoticeStore } from './useNoticeStore';
 import { useWorktreeStore } from './useWorktreeStore';
-import type { TextFile } from '../types';
+import { useSettingsStore } from './useSettingsStore';
+import type { FileChangeEvent, TextFile } from '../types';
+
+/** On-disk state that differs from what the editor shows and needs the user's decision. */
+export type DiskChange = 'modified' | 'deleted';
 
 export interface EditorDocument extends TextFile {
   id: string;
@@ -13,6 +17,9 @@ export interface EditorDocument extends TextFile {
   dirty?: boolean;
   saving: boolean;
   error: string | null;
+  diskChange?: DiskChange | null;
+  /** Why the changed disk version could not be read, if it could not. */
+  diskError?: string | null;
 }
 
 export interface EditorSnapshotHandle {
@@ -22,6 +29,10 @@ export interface EditorSnapshotHandle {
     /** Marks the snapshot as saved in the live editor and returns whether newer edits exist. */
     commitSave: () => boolean;
   };
+  /** Replaces the live text with the disk version as one undoable edit and marks it saved. */
+  replaceContent?: (content: string) => void;
+  /** Keeps the live text but records that the disk now holds `diskContent`. */
+  markDiverged?: (diskContent: string) => void;
 }
 
 export interface EditorState {
@@ -41,6 +52,13 @@ export interface EditorState {
   registerEditor: (id: string, handle: EditorSnapshotHandle) => () => void;
   saveFile: (id: string) => Promise<boolean>;
   closeFile: (id: string, discard?: boolean) => boolean;
+  /** Reacts to a watcher event: reloads clean files, flags files with unsaved edits. */
+  handleDiskChange: (event: FileChangeEvent) => Promise<void>;
+  /** Loads the disk version into the editor; the replaced text stays in undo history. */
+  reloadFromDisk: (id: string) => Promise<boolean>;
+  /** Keeps the editor text and lets the next save replace the changed disk version. */
+  keepLocalVersion: (id: string) => Promise<boolean>;
+  dismissDiskChange: (id: string) => void;
 }
 
 export const selectActiveEditorRoot = (
@@ -72,10 +90,42 @@ export function captureEditorDocuments(): EditorDocument[] {
       savedContent: snapshot?.savedContent ?? '',
       saving: false,
       error: null,
+      diskChange: null,
+      diskError: null,
     };
   });
 }
 let openSequence = 0;
+const diskChecks = new Map<string, number>();
+const isConflictError = (message: string) => message.includes('changed on disk');
+
+/** Applies a disk version to an open document whether or not a live editor holds it. */
+function applyDiskVersion(id: string, disk: TextFile) {
+  const handle = editors.get(id);
+  handle?.replaceContent?.(disk.content);
+  useEditorStore.setState((state) => ({
+    documents: state.documents.map((doc) =>
+      doc.id === id
+        ? {
+            ...doc,
+            revision: disk.revision,
+            line_ending: disk.line_ending,
+            has_bom: disk.has_bom,
+            ...(handle?.replaceContent ? {} : { content: disk.content, savedContent: disk.content }),
+            dirty: false,
+            error: null,
+            diskChange: null,
+            diskError: null,
+          }
+        : doc
+    ),
+  }));
+}
+
+const patchDocument = (id: string, patch: Partial<EditorDocument>) =>
+  useEditorStore.setState((state) => ({
+    documents: state.documents.map((doc) => (doc.id === id ? { ...doc, ...patch } : doc)),
+  }));
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   documents: [],
@@ -143,7 +193,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   registerEditor: (id, handle) => {
     editors.set(id, handle);
-    // CodeMirror owns the document rope while mounted; release duplicate store strings.
+    // The live editor model owns the text while mounted; release duplicate store strings.
     set((state) => ({
       documents: state.documents.map((doc) =>
         doc.id === id ? { ...doc, content: '', savedContent: '', dirty: isDirty(doc) } : doc
@@ -196,9 +246,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         void useWorktreeStore.getState().refreshWorktrees(true, true);
         return true;
       } catch (error) {
+        const message = errorMessage(error);
         set((state) => ({
           documents: state.documents.map((item) =>
-            item.id === id ? { ...item, saving: false, error: errorMessage(error) } : item
+            item.id === id
+              ? {
+                  ...item,
+                  saving: false,
+                  error: message,
+                  ...(isConflictError(message) ? { diskChange: 'modified' as const } : {}),
+                }
+              : item
           ),
         }));
         return false;
@@ -213,6 +271,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const doc = get().documents.find((item) => item.id === id);
     if (!doc || doc.saving || (isDirty(doc) && !discard)) return false;
     editors.delete(id);
+    diskChecks.delete(id);
     set((state) => {
       const index = state.documents.findIndex((item) => item.id === id);
       const documents = state.documents.filter((item) => item.id !== id);
@@ -227,4 +286,78 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     return true;
   },
+  handleDiskChange: async ({ root, path, exists }) => {
+    const id = fileKey(root, path);
+    if (!get().documents.some((doc) => doc.id === id)) return;
+    const token = (diskChecks.get(id) ?? 0) + 1;
+    diskChecks.set(id, token);
+    // Our own save also fires the watcher; compare against the revision it produced.
+    await saves.get(id)?.catch(() => {});
+    const stale = () => diskChecks.get(id) !== token || !get().documents.some((doc) => doc.id === id);
+    if (stale()) return;
+    if (!exists) {
+      patchDocument(id, { diskChange: 'deleted', diskError: null });
+      return;
+    }
+    let disk: TextFile;
+    try {
+      disk = await tauriIpc.readTextFile(root, path);
+    } catch (error) {
+      if (!stale()) patchDocument(id, { diskChange: 'modified', diskError: errorMessage(error) });
+      return;
+    }
+    if (stale()) return;
+    const doc = get().documents.find((item) => item.id === id)!;
+    if (disk.revision === doc.revision) {
+      if (doc.diskChange) patchDocument(id, { diskChange: null, diskError: null });
+      return;
+    }
+    if (!isDirty(doc) && !doc.saving && useSettingsStore.getState().editor.autoReload) {
+      applyDiskVersion(id, disk);
+    } else {
+      patchDocument(id, { diskChange: 'modified', diskError: null });
+    }
+  },
+  reloadFromDisk: async (id) => {
+    const doc = get().documents.find((item) => item.id === id);
+    if (!doc || doc.saving) return false;
+    const token = (diskChecks.get(id) ?? 0) + 1;
+    diskChecks.set(id, token);
+    try {
+      const disk = await tauriIpc.readTextFile(doc.root, doc.path);
+      if (diskChecks.get(id) !== token || !get().documents.some((item) => item.id === id)) return false;
+      applyDiskVersion(id, disk);
+      return true;
+    } catch (error) {
+      patchDocument(id, { diskError: errorMessage(error) });
+      return false;
+    }
+  },
+  keepLocalVersion: async (id) => {
+    const doc = get().documents.find((item) => item.id === id);
+    if (!doc || doc.saving) return false;
+    const token = (diskChecks.get(id) ?? 0) + 1;
+    diskChecks.set(id, token);
+    try {
+      const disk = await tauriIpc.readTextFile(doc.root, doc.path);
+      if (diskChecks.get(id) !== token || !get().documents.some((item) => item.id === id)) return false;
+      const handle = editors.get(id);
+      handle?.markDiverged?.(disk.content);
+      patchDocument(id, {
+        revision: disk.revision,
+        line_ending: disk.line_ending,
+        has_bom: disk.has_bom,
+        ...(handle ? {} : { savedContent: disk.content }),
+        dirty: true,
+        error: null,
+        diskChange: null,
+        diskError: null,
+      });
+      return true;
+    } catch (error) {
+      patchDocument(id, { diskError: errorMessage(error) });
+      return false;
+    }
+  },
+  dismissDiskChange: (id) => patchDocument(id, { diskChange: null, diskError: null }),
 }));
