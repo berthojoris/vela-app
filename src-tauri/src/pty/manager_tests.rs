@@ -351,6 +351,44 @@ fn shutdown_cleans_a_terminal_even_before_reader_gate_opens() {
 }
 
 #[cfg(windows)]
+#[test]
+fn closing_an_already_exited_terminal_succeeds() {
+    let _guard = CONPTY_TEST
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    use tauri::Manager;
+    let app = tauri::test::mock_app();
+    let manager = PtyManager::new();
+    let id = format!("test-exited-{}", uuid::Uuid::new_v4());
+    let cwd = std::env::current_dir()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    manager
+        .spawn(
+            app.app_handle().clone(),
+            id.clone(),
+            "cmd.exe".into(),
+            vec!["/D".into(), "/Q".into(), "/C".into(), "exit 0".into()],
+            cwd,
+            80,
+            24,
+        )
+        .unwrap();
+    let session = manager.session(&id).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while session.master.lock().unwrap().is_some() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        session.master.lock().unwrap().is_none(),
+        "Child must exit before the terminal is closed"
+    );
+    manager.kill(&id).unwrap();
+    assert!(manager.session(&id).is_err());
+}
+
+#[cfg(windows)]
 fn assert_powershell_adds_line(newline: &[u8]) {
     use tauri::{Listener, Manager};
     let app = tauri::test::mock_app();

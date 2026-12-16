@@ -466,6 +466,31 @@ impl PtyManager {
     }
 }
 
+#[cfg(windows)]
+fn process_exited(pid: u32, timeout: Duration) -> bool {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    // SAFETY: OpenProcess returns either null or an owned handle closed below.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        // Invalid PID means the process is gone; access denied means it still
+        // exists but termination cannot be verified.
+        // SAFETY: GetLastError requires no preconditions.
+        return unsafe { GetLastError() } == ERROR_INVALID_PARAMETER;
+    }
+    let wait_ms = timeout.as_millis().min(u32::MAX as u128) as u32;
+    // SAFETY: handle is a valid process handle with SYNCHRONIZE access.
+    let waited = unsafe { WaitForSingleObject(handle, wait_ms) };
+    // SAFETY: handle was returned by OpenProcess and is not used again.
+    unsafe { CloseHandle(handle) };
+    waited == WAIT_OBJECT_0
+}
+
 fn terminate_tree(session: &ActiveSession) -> Result<(), String> {
     if let Some(pid) = session.pid {
         #[cfg(windows)]
@@ -478,6 +503,25 @@ fn terminate_tree(session: &ActiveSession) -> Result<(), String> {
             if result.is_ok_and(|result| result.status.success()) {
                 return Ok(());
             }
+            // taskkill and TerminateProcess both fail with access denied when
+            // the process has already exited on its own.
+            if process_exited(pid, Duration::ZERO) {
+                return Ok(());
+            }
+            let kill_error = match session.killer.lock() {
+                Ok(mut killer) => killer
+                    .kill()
+                    .err()
+                    .map(|error| format!("Cannot terminate terminal: {error}")),
+                Err(_) => Some("Terminal process handle is unavailable".into()),
+            };
+            // portable-pty's Windows killer can report an error even when it
+            // terminated the process, so confirm the outcome with the OS.
+            if process_exited(pid, Duration::from_secs(2)) {
+                return Ok(());
+            }
+            return Err(kill_error
+                .unwrap_or_else(|| "Cannot terminate terminal: process is still running".into()));
         }
         #[cfg(not(windows))]
         {
