@@ -4,6 +4,17 @@ import { tauriIpc } from '../lib/tauriIpc';
 import { errorMessage } from '../lib/errors';
 import { invalidateChanges } from '../lib/worktreeChangesCache';
 import { normalizePath, useWorktreeStore } from './useWorktreeStore';
+import { useNoticeStore } from './useNoticeStore';
+
+// Sidebar name for the pushed worktree, falling back to the folder name.
+function projectName(worktreePath: string, worktreeId: string | null): string {
+  const worktrees = useWorktreeStore.getState().worktrees;
+  const match =
+    (worktreeId && worktrees.find((worktree) => worktree.id === worktreeId)) ||
+    worktrees.find((worktree) => normalizePath(worktree.path) === normalizePath(worktreePath));
+  const folder = worktreePath.split(/[\\/]/).filter(Boolean).pop();
+  return match?.name || folder || worktreePath;
+}
 
 export interface StartPushToRepoParams {
   worktreePath: string;
@@ -67,6 +78,11 @@ export const usePushToRepoStore = create<PushToRepoStore>((set, get) => ({
         };
       });
       invalidateChanges(worktreePath);
+      useNoticeStore.getState().notify({
+        title: `Pushed ${projectName(worktreePath, worktreeId)}`,
+        detail: result.commit_message,
+        meta: `origin/${result.branch}`,
+      });
       const currentRepo = useWorktreeStore.getState().repoPath;
       if (repoPath && currentRepo && normalizePath(repoPath) === normalizePath(currentRepo)) {
         void useWorktreeStore.getState().refreshWorktrees();

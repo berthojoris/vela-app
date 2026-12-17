@@ -2,15 +2,23 @@ import { create } from 'zustand';
 import { errorMessage } from '../lib/errors';
 import { tauriIpc } from '../lib/tauriIpc';
 
-interface Notice {
+export interface Notice {
   id: number;
   message: string;
+  kind: 'error' | 'success';
+  title?: string;
+  detail?: string;
+  meta?: string;
 }
 
 let sequence = 0;
+// Toasts auto-dismiss; errors stay until closed because they may need a fix.
+const TOAST_MS = 6000;
+
 export const useNoticeStore = create<{
   notices: Notice[];
   report: (context: string, error: unknown) => void;
+  notify: (notice: Omit<Notice, 'id' | 'kind' | 'message'>) => void;
   dismiss: (id: number) => void;
 }>((set) => ({
   notices: [],
@@ -22,10 +30,17 @@ export const useNoticeStore = create<{
       void tauriIpc.reportError?.(message).catch((error) => console.error('Unable to write diagnostic log', error));
     }
     set((state) =>
-      state.notices.some((notice) => notice.message === message)
+      state.notices.some((notice) => notice.message === message && notice.kind === 'error')
         ? state
-        : { notices: [...state.notices.slice(-3), { id: ++sequence, message }] }
+        : { notices: [...state.notices.slice(-3), { id: ++sequence, message, kind: 'error' }] }
     );
+  },
+  notify: ({ title, detail, meta }) => {
+    const id = ++sequence;
+    set((state) => ({
+      notices: [...state.notices.slice(-3), { id, message: title ?? '', kind: 'success', title, detail, meta }],
+    }));
+    setTimeout(() => useNoticeStore.getState().dismiss(id), TOAST_MS);
   },
   dismiss: (id) => set((state) => ({ notices: state.notices.filter((notice) => notice.id !== id) })),
 }));
