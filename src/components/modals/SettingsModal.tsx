@@ -1,12 +1,79 @@
 import { useState, type ReactNode } from 'react';
 import { useDialog } from '../../lib/useDialog';
 import { ICON_THEMES } from '../../lib/iconThemes/resolver';
-import { EDITOR_THEMES, type EditorThemeId } from '../../lib/monaco/themes';
+import { EDITOR_THEMES, type EditorThemeDefinition, type EditorThemeId } from '../../lib/monaco/themes';
 import { FONT_SIZE_RANGE, TAB_SIZES, useSettingsStore, type EditorSettings } from '../../stores/useSettingsStore';
 import { Codicon, FileIcon, FolderIcon } from '../icons/FileIcons';
 
 const PREVIEW_FILES = ['package.json', 'App.tsx', 'main.rs', 'README.md', 'styles.css', 'Dockerfile', 'app.log'];
 const PREVIEW_FOLDERS = ['src', 'node_modules'];
+
+type PreviewToken = 'plain' | 'comment' | 'keyword' | 'string' | 'number' | 'type' | 'identifier' | 'punctuation';
+
+const EDITOR_PREVIEW_LINES: Array<Array<[PreviewToken, string]>> = [
+  [['comment', '// Syntax preview']],
+  [
+    ['keyword', 'export function'],
+    ['plain', ' '],
+    ['identifier', 'sum'],
+    ['punctuation', '('],
+    ['plain', 'total'],
+    ['punctuation', ': '],
+    ['type', 'number'],
+    ['punctuation', ') {'],
+  ],
+  [
+    ['plain', '  '],
+    ['keyword', 'const'],
+    ['plain', ' label '],
+    ['punctuation', '= '],
+    ['string', "'Vela'"],
+    ['punctuation', ';'],
+  ],
+  [
+    ['plain', '  '],
+    ['keyword', 'return'],
+    ['plain', ' '],
+    ['identifier', 'label'],
+    ['plain', ' + '],
+    ['number', '42'],
+    ['plain', ' + '],
+    ['identifier', 'total'],
+    ['punctuation', ';'],
+  ],
+  [['punctuation', '}']],
+];
+
+function EditorThemePreview({ theme }: { theme: EditorThemeDefinition }) {
+  const palette = theme.preview;
+  return (
+    <div
+      aria-label="Editor theme preview"
+      data-testid="editor-theme-preview"
+      className="mt-3 rounded-lg border border-orca-border overflow-hidden font-mono text-[11px] leading-[1.7] select-none"
+      style={{ background: palette.background, color: palette.foreground }}
+    >
+      {EDITOR_PREVIEW_LINES.map((tokens, index) => (
+        <div
+          key={index}
+          className="flex gap-3 px-3"
+          style={index === 2 ? { background: palette.lineHighlight } : undefined}
+        >
+          <span className="w-4 text-right shrink-0 tabular-nums" style={{ color: palette.lineNumber }}>
+            {index + 1}
+          </span>
+          <span className="whitespace-pre">
+            {tokens.map(([token, text], tokenIndex) => (
+              <span key={tokenIndex} style={{ color: token === 'plain' ? palette.foreground : palette[token] }}>
+                {text}
+              </span>
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 type Section = 'appearance' | 'editor';
 
@@ -53,6 +120,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const editor = useSettingsStore((state) => state.editor);
   const updateEditor = useSettingsStore((state) => state.updateEditor);
   const resetEditor = useSettingsStore((state) => state.resetEditor);
+  const selectedTheme = EDITOR_THEMES.find((theme) => theme.id === editor.theme) ?? EDITOR_THEMES[0];
   const update = <K extends keyof EditorSettings>(key: K, value: EditorSettings[K]) => updateEditor({ [key]: value });
 
   return (
@@ -175,6 +243,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       ))}
                     </select>
                   </Row>
+                  <EditorThemePreview theme={selectedTheme} />
                 </section>
               </div>
             ) : (

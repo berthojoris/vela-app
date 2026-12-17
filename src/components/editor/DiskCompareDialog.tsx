@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DiffEditor } from '@monaco-editor/react';
+import { ManagedDiffEditor } from '../common/ManagedDiffEditor';
 import '../../lib/monaco/setup';
 import { getModelEntry } from '../../lib/monaco/models';
 import { useDialog } from '../../lib/useDialog';
@@ -67,7 +67,7 @@ export function DiskCompareDialog({ document: doc, onClose }: { document: Editor
               Loading disk version…
             </p>
           ) : (
-            <DiffEditor
+            <ManagedDiffEditor
               theme={settings.theme}
               original={disk}
               modified={undefined}

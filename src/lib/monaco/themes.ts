@@ -8,6 +8,22 @@ export interface EditorThemeDefinition {
   kind: 'dark' | 'light' | 'high-contrast';
   /** Custom theme data; built-in Monaco themes have none. */
   data?: editor.IStandaloneThemeData;
+  /** Palette used by the settings preview; mirrors Monaco's resolved colors for this theme. */
+  preview: EditorThemePreview;
+}
+
+export interface EditorThemePreview {
+  background: string;
+  foreground: string;
+  lineHighlight: string;
+  lineNumber: string;
+  comment: string;
+  keyword: string;
+  string: string;
+  number: string;
+  type: string;
+  identifier: string;
+  punctuation: string;
 }
 
 export const DEFAULT_EDITOR_THEME: EditorThemeId = 'vela-dark';
@@ -106,13 +122,97 @@ const oneDark: editor.IStandaloneThemeData = {
   },
 };
 
+const velaDarkPreview: EditorThemePreview = {
+  background: '#09090b',
+  foreground: '#f4f4f6',
+  lineHighlight: '#18181d',
+  lineNumber: '#52525b',
+  comment: '#6b7280',
+  keyword: '#c084fc',
+  string: '#86efac',
+  number: '#fbbf24',
+  type: '#67e8f9',
+  identifier: '#f4f4f6',
+  punctuation: '#a1a1aa',
+};
+
+const oneDarkPreview: EditorThemePreview = {
+  background: '#282c34',
+  foreground: '#abb2bf',
+  lineHighlight: '#2c313c',
+  lineNumber: '#495162',
+  comment: '#7f848e',
+  keyword: '#c678dd',
+  string: '#98c379',
+  number: '#d19a66',
+  type: '#e5c07b',
+  identifier: '#e06c75',
+  punctuation: '#abb2bf',
+};
+
+const velaLightPreview: EditorThemePreview = {
+  background: '#fafafa',
+  foreground: '#18181b',
+  lineHighlight: '#f0f0f3',
+  lineNumber: '#a1a1aa',
+  comment: '#6b7280',
+  keyword: '#7c3aed',
+  string: '#047857',
+  number: '#b45309',
+  type: '#0e7490',
+  identifier: '#18181b',
+  punctuation: '#71717a',
+};
+
+const vsDarkPreview: EditorThemePreview = {
+  background: '#1e1e1e',
+  foreground: '#d4d4d4',
+  lineHighlight: '#2a2d2e',
+  lineNumber: '#858585',
+  comment: '#6a9955',
+  keyword: '#569cd6',
+  string: '#ce9178',
+  number: '#b5cea8',
+  type: '#4ec9b0',
+  identifier: '#9cdcfe',
+  punctuation: '#d4d4d4',
+};
+
+const vsLightPreview: EditorThemePreview = {
+  background: '#ffffff',
+  foreground: '#000000',
+  lineHighlight: '#f5f5f5',
+  lineNumber: '#237893',
+  comment: '#008000',
+  keyword: '#0000ff',
+  string: '#a31515',
+  number: '#098658',
+  type: '#267f99',
+  identifier: '#001080',
+  punctuation: '#000000',
+};
+
+const highContrastPreview: EditorThemePreview = {
+  background: '#000000',
+  foreground: '#ffffff',
+  lineHighlight: '#212121',
+  lineNumber: '#6fc3df',
+  comment: '#7ca668',
+  keyword: '#569cd6',
+  string: '#ce9178',
+  number: '#b5cea8',
+  type: '#4ec9b0',
+  identifier: '#ffffff',
+  punctuation: '#ffffff',
+};
+
 export const EDITOR_THEMES: EditorThemeDefinition[] = [
-  { id: 'vela-dark', label: 'Vela Dark', kind: 'dark', data: velaDark },
-  { id: 'one-dark', label: 'One Dark', kind: 'dark', data: oneDark },
-  { id: 'vs-dark', label: 'Dark Modern (VS Code)', kind: 'dark' },
-  { id: 'vela-light', label: 'Vela Light', kind: 'light', data: velaLight },
-  { id: 'vs', label: 'Light (VS Code)', kind: 'light' },
-  { id: 'hc-black', label: 'High Contrast Dark', kind: 'high-contrast' },
+  { id: 'vela-dark', label: 'Vela Dark', kind: 'dark', data: velaDark, preview: velaDarkPreview },
+  { id: 'one-dark', label: 'One Dark', kind: 'dark', data: oneDark, preview: oneDarkPreview },
+  { id: 'vs-dark', label: 'Dark Modern (VS Code)', kind: 'dark', preview: vsDarkPreview },
+  { id: 'vela-light', label: 'Vela Light', kind: 'light', data: velaLight, preview: velaLightPreview },
+  { id: 'vs', label: 'Light (VS Code)', kind: 'light', preview: vsLightPreview },
+  { id: 'hc-black', label: 'High Contrast Dark', kind: 'high-contrast', preview: highContrastPreview },
 ];
 
 export const isEditorThemeId = (value: unknown): value is EditorThemeId =>

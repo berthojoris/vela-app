@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { DiffEditor } from '@monaco-editor/react';
+import { ManagedDiffEditor } from '../common/ManagedDiffEditor';
 import { monaco } from '../../lib/monaco/setup';
 import { detectLanguage } from '../../lib/languageDetection';
 import { editorOptions } from '../../lib/monaco/options';
@@ -67,7 +67,7 @@ export function ReviewDiffEditor({
         </p>
       )}
       <div className="flex-1 min-h-0">
-        <DiffEditor
+        <ManagedDiffEditor
           theme={settings.theme}
           original={sides.original ?? ''}
           modified={sides.modified ?? ''}
