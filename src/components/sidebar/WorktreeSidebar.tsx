@@ -40,7 +40,6 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
   const [removal, setRemoval] = useState<{ path: string; branch: string; repo: string | null } | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [openingDirectory, setOpeningDirectory] = useState(false);
   const removingRef = useRef(false);
   const { mode, setMode, explorerRoot, setExplorerRoot, activeEditorRoot } = useEditorStore(
     useShallow((state) => ({
@@ -131,18 +130,6 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
     } finally {
       choosingRef.current = false;
       setChoosingFolder(false);
-    }
-  };
-
-  const handleOpenDirectory = async () => {
-    if (!currentCwd || openingDirectory) return;
-    setOpeningDirectory(true);
-    try {
-      await tauriIpc.openDirectoryInExplorer(currentCwd);
-    } catch (error) {
-      useNoticeStore.getState().report('Unable to open the active directory', error);
-    } finally {
-      setOpeningDirectory(false);
     }
   };
 
@@ -254,20 +241,6 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
         >
           <Files className="w-4 h-4" />
         </button>
-        {currentCwd && (
-          <button
-            type="button"
-            onClick={() => {
-              void handleOpenDirectory();
-            }}
-            disabled={openingDirectory}
-            className="p-1.5 rounded hover:bg-orca-hover text-orca-muted hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
-            title={`Open active directory in File Explorer: ${currentCwd}`}
-            aria-label="Open active directory in File Explorer"
-          >
-            <FolderOpen className="w-4 h-4" />
-          </button>
-        )}
         {repoPath && (
           <button
             onClick={onOpenCreateModal}
@@ -300,8 +273,9 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
           <button
             type="button"
             aria-pressed={mode === 'files'}
+            disabled={choosingFolder}
             onClick={() => (fileRoot ? setMode('files') : void handleOpenFiles())}
-            className={`h-7 px-2 flex items-center gap-1.5 rounded ${mode === 'files' ? 'bg-orca-hover text-white' : 'text-orca-muted hover:text-white'}`}
+            className={`h-7 px-2 flex items-center gap-1.5 rounded disabled:opacity-50 ${mode === 'files' ? 'bg-orca-hover text-white' : 'text-orca-muted hover:text-white'}`}
           >
             <Files className="w-3.5 h-3.5" />
             Files
@@ -622,41 +596,18 @@ export const WorktreeSidebar: React.FC<WorktreeSidebarProps> = ({ onOpenCreateMo
           </div>
         </div>
         {/* Footer actions */}
-        <div className="p-2 border-t border-orca-border space-y-1.5">
-          <button
-            type="button"
-            onClick={() => void handleOpenFiles()}
-            disabled={choosingFolder}
-            className="w-full h-7 rounded border border-orca-border bg-orca-darkest/70 hover:bg-orca-hover text-orca-text hover:text-white flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-          >
-            <Files className="w-3.5 h-3.5" />
-            <span>{choosingFolder ? 'Opening…' : 'Open Files'}</span>
-          </button>
-          {currentCwd && (
-            <button
-              type="button"
-              onClick={() => {
-                void handleOpenDirectory();
-              }}
-              disabled={openingDirectory}
-              className="w-full h-7 rounded border border-orca-border bg-orca-darkest/70 hover:bg-orca-hover text-orca-text hover:text-white flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-              title={`Open active directory in File Explorer: ${currentCwd}`}
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>{openingDirectory ? 'Opening…' : 'Open Dir'}</span>
-            </button>
-          )}
-          {repoPath && (
+        {repoPath && (
+          <div className="p-2 border-t border-orca-border">
             <button
               onClick={onOpenCreateModal}
               disabled={isMutating || isLoading}
-              className="w-full h-8 rounded-md bg-orca-accent hover:bg-orca-accentHover text-white font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full h-8 rounded-md bg-orca-accent hover:bg-orca-accentHover text-white font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New Worktree (Agent)</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
       <BranchSwitcherModal worktree={branchSwitcher} onClose={() => setBranchSwitcher(null)} />
       {removal && (

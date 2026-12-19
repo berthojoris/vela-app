@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import React, { useState, useEffect } from 'react';
-import { Minus, X, GitBranch, FolderGit2 } from 'lucide-react';
+import { Minus, X, GitBranch, FolderGit2, FolderOpen } from 'lucide-react';
 import { tauriIpc } from '../../lib/tauriIpc';
 import { useWorktreeStore } from '../../stores/useWorktreeStore';
 import { useTerminalStore } from '../../stores/useTerminalStore';
@@ -56,6 +56,7 @@ export const TitleBar: React.FC = () => {
   // unmaximizing and moving the window.
   const [isMaximized, setIsMaximized] = useState<boolean | null>(null);
   const [closeAppOpen, setCloseAppOpen] = useState(false);
+  const [openingDirectory, setOpeningDirectory] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -147,6 +148,19 @@ export const TitleBar: React.FC = () => {
   );
   const activeEditorRoot = useEditorStore(selectActiveEditorRoot);
   const currentCwd = activeEditorRoot || sessionCwd || activeSessionCwd;
+  const displayPath = repoPath || currentCwd;
+
+  const handleOpenDirectory = async () => {
+    if (!displayPath || openingDirectory) return;
+    setOpeningDirectory(true);
+    try {
+      await tauriIpc.openDirectoryInExplorer(displayPath);
+    } catch (error) {
+      useNoticeStore.getState().report('Unable to open the active directory', error);
+    } finally {
+      setOpeningDirectory(false);
+    }
+  };
 
   // Only enable the native drag regions once the window is known to be in the
   // restored state. Tauri's "false" value disables dragging for the element and
@@ -172,23 +186,30 @@ export const TitleBar: React.FC = () => {
           </span>
         </div>
 
-        {repoPath ? (
+        {displayPath && (
           <div className="flex items-center gap-1.5 ml-2 pl-3 border-l border-orca-border text-orca-muted min-w-0">
-            <FolderGit2 className="w-3.5 h-3.5 shrink-0 text-orca-accent" />
-            <PathLabel path={repoPath} />
+            {repoPath && <FolderGit2 className="w-3.5 h-3.5 shrink-0 text-orca-accent" />}
+            <PathLabel path={displayPath} muted={!repoPath} />
 
-            {activeWorktreeBranch && (
+            {repoPath && activeWorktreeBranch && (
               <div className="flex items-center gap-1 shrink-0 bg-orca-card px-2 py-0.5 rounded border border-orca-border text-[11px] text-orca-emerald font-mono">
                 <GitBranch className="w-3 h-3" />
                 <span>{activeWorktreeBranch}</span>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => void handleOpenDirectory()}
+              disabled={openingDirectory}
+              className="h-6 w-6 shrink-0 rounded flex items-center justify-center text-orca-muted hover:text-white hover:bg-orca-hover transition-colors disabled:opacity-50 cursor-pointer"
+              title={`Open in File Explorer: ${displayPath}`}
+              aria-label="Open directory in File Explorer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+            </button>
           </div>
-        ) : currentCwd ? (
-          <div className="flex items-center gap-1.5 ml-2 pl-3 border-l border-orca-border text-orca-muted min-w-0">
-            <PathLabel path={currentCwd} muted />
-          </div>
-        ) : null}
+        )}
       </div>
 
       {/* Middle: Drag Region Filler */}

@@ -37,7 +37,7 @@ it('shows status errors without hiding worktrees and retries on manual refresh',
   await waitFor(() => expect(screen.getAllByText('clean')).toHaveLength(2));
 });
 
-it('places Open Files above Open Dir and switches back to Git without altering selection', async () => {
+it('switches between Files and Git via top sidebar tabs without footer Open Files or Open Dir buttons', async () => {
   useWorktreeStore.setState({
     activeSessionCwd: 'C:/A',
     repoPath: 'C:/A',
@@ -45,11 +45,10 @@ it('places Open Files above Open Dir and switches back to Git without altering s
     activeWorktreeId: null,
   });
   render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
-  const openFiles = screen.getByRole('button', { name: 'Open Files' });
-  const openDir = screen.getByRole('button', { name: 'Open Dir' });
-  expect(openFiles.compareDocumentPosition(openDir) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open Files' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open Dir' })).toBeNull();
   expect(ipc.listDirectory).not.toHaveBeenCalled();
-  fireEvent.click(openFiles);
+  fireEvent.click(screen.getByRole('button', { name: 'Files' }));
   await screen.findByRole('treeitem', { name: 'README.md' });
   expect(ipc.listDirectory).toHaveBeenCalledWith('C:/A', '');
   fireEvent.click(screen.getByRole('button', { name: 'Git' }));
@@ -57,14 +56,14 @@ it('places Open Files above Open Dir and switches back to Git without altering s
   expect(useWorktreeStore.getState().repoPath).toBe('C:/A');
 });
 
-it('can choose a folder without an active terminal and leaves Git mode unchanged on cancel', async () => {
+it('can choose a folder via the Files tab without an active terminal and leaves Git mode unchanged on cancel', async () => {
   ipc.selectDirectory.mockResolvedValueOnce(null).mockResolvedValueOnce('C:/chosen');
   render(<WorktreeSidebar onOpenCreateModal={() => {}} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Open Files' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Files' }));
   await waitFor(() => expect(ipc.selectDirectory).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button', { name: 'Git' }).getAttribute('aria-pressed')).toBe('true');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Open Files' }).hasAttribute('disabled')).toBe(false));
-  fireEvent.click(screen.getByRole('button', { name: 'Open Files' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Files' }).hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Files' }));
   await screen.findByRole('treeitem', { name: 'README.md' });
   expect(ipc.listDirectory).toHaveBeenCalledWith('C:/chosen', '');
 });

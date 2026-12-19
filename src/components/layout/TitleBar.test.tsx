@@ -12,6 +12,7 @@ const ipc = vi.hoisted(() => ({
   onAppCloseRequested: vi.fn(async (_cb: () => void) => () => {}),
   toggleMaximize: vi.fn(async () => true),
   closeWindow: vi.fn(async () => {}),
+  openDirectoryInExplorer: vi.fn(async () => {}),
 }));
 vi.mock('../../lib/tauriIpc', () => ({ tauriIpc: ipc }));
 beforeEach(() => {
@@ -23,6 +24,7 @@ beforeEach(() => {
   ipc.isWindowMaximized.mockResolvedValue(false);
   ipc.closeWindow.mockClear();
   ipc.onAppCloseRequested.mockClear();
+  ipc.openDirectoryInExplorer.mockClear();
 });
 
 it('asks for confirmation before closing the app', async () => {
@@ -151,4 +153,19 @@ it('displays the active editor root in Editor view even when a terminal has a di
   render(<TitleBar />);
   expect(screen.getByTitle('C:\\EditorProject')).toBeTruthy();
   expect(screen.queryByTitle('C:\\TerminalOnly')).toBeNull();
+});
+
+it('opens the displayed directory in File Explorer from the header action button', async () => {
+  useWorktreeStore.setState({ repoPath: 'C:/Repo/Vela' });
+  render(<TitleBar />);
+
+  const openDirButton = screen.getByRole('button', { name: 'Open directory in File Explorer' });
+  expect(openDirButton.getAttribute('title')).toBe('Open in File Explorer: C:/Repo/Vela');
+  fireEvent.click(openDirButton);
+  await waitFor(() => expect(ipc.openDirectoryInExplorer).toHaveBeenCalledWith('C:/Repo/Vela'));
+});
+
+it('hides the Open directory button when no directory is active', () => {
+  render(<TitleBar />);
+  expect(screen.queryByRole('button', { name: 'Open directory in File Explorer' })).toBeNull();
 });

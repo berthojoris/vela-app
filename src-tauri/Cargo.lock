@@ -3938,7 +3938,7 @@ dependencies = [
 
 [[package]]
 name = "vela"
-version = "0.17.0"
+version = "0.17.1"
 dependencies = [
  "notify",
  "portable-pty",

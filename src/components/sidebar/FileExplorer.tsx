@@ -271,9 +271,7 @@ export function FileExplorer({ root, enabled = true }: { root: string | null; en
           </p>
         </>
       ) : (
-        <div className="p-5 text-orca-muted leading-relaxed">
-          Open a terminal or click Open Files to choose a folder.
-        </div>
+        <div className="p-5 text-orca-muted leading-relaxed">Open a terminal or click Files to choose a folder.</div>
       )}
     </section>
   );
