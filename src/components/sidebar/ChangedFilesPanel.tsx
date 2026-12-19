@@ -19,6 +19,8 @@ interface ChangedFilesPanelProps {
   autoRefresh: boolean;
 }
 
+const PUSH_SUCCESS_AUTO_HIDE_MS = 10_000;
+
 export function describeStatus(status: string): { letter: string; label: string; color: string } {
   const s = status.trim();
   if (s.includes('?')) return { letter: 'U', label: 'Untracked', color: 'text-purple-400' };
@@ -53,6 +55,15 @@ export const ChangedFilesPanel: React.FC<ChangedFilesPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
   const openDiffModal = useDiffStore((state) => state.openDiffModal);
+
+  // Push success notices are transient; dismiss them 10s after they become visible.
+  useEffect(() => {
+    if (!pushSuccess) return;
+    const timer = window.setTimeout(() => {
+      usePushToRepoStore.getState().dismiss(worktreePath);
+    }, PUSH_SUCCESS_AUTO_HIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pushSuccess, worktreePath]);
 
   const load = useCallback(async () => {
     const id = ++request.current;

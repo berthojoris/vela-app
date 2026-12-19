@@ -247,3 +247,45 @@ it('disables Push To Repo when working tree is clean and shows errors on failure
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.getByText(/Codex login required/)).toBeTruthy();
 });
+
+it('auto-hides the push success notice 10 seconds after it is shown', async () => {
+  vi.useFakeTimers();
+  try {
+    ipc.getWorktreeChanges.mockResolvedValue({ total: 0, files: [] });
+    usePushToRepoStore.setState({
+      entries: {
+        'c:/auto-hide': {
+          worktreePath: 'C:/auto-hide',
+          worktreePathKey: 'c:/auto-hide',
+          worktreeId: null,
+          branch: 'master',
+          status: 'success',
+          stage: null,
+          result: {
+            commit_message: 'feat: show best score timestamp',
+            branch: 'master',
+            output: 'Pushed to origin/master',
+          },
+          error: null,
+          startedAt: 1,
+          finishedAt: 2,
+        },
+      },
+    });
+
+    render(<ChangedFilesPanel worktreePath="C:/auto-hide" branch="master" refreshKey={1} autoRefresh />);
+    expect(screen.getByText('Pushed to master')).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(screen.queryByText('Pushed to master')).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('Pushed to master')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
