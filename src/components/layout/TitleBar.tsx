@@ -7,6 +7,7 @@ import { useTerminalStore } from '../../stores/useTerminalStore';
 import { selectActiveEditorRoot, useEditorStore } from '../../stores/useEditorStore';
 import velaLogo from '../../assets/vela_logo.webp';
 import { useNoticeStore } from '../../stores/useNoticeStore';
+import { blockOnActiveGitWrite } from '../../lib/gitWriteGuard';
 import { CloseAppModal } from '../modals/CloseAppModal';
 import { describeDisplayPath, pathCharBudget } from '../../lib/formatPath';
 
@@ -62,7 +63,10 @@ export const TitleBar: React.FC = () => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void tauriIpc
-      .onAppCloseRequested(() => setCloseAppOpen(true))
+      .onAppCloseRequested(() => {
+        if (blockOnActiveGitWrite()) return;
+        setCloseAppOpen(true);
+      })
       .then((cleanup) => {
         if (disposed) cleanup();
         else unlisten = cleanup;
@@ -120,10 +124,12 @@ export const TitleBar: React.FC = () => {
   };
 
   const handleClose = () => {
+    if (blockOnActiveGitWrite()) return;
     setCloseAppOpen(true);
   };
 
   const handleConfirmQuit = async () => {
+    if (blockOnActiveGitWrite()) return;
     try {
       await tauriIpc.closeWindow(false, true);
       setCloseAppOpen(false);

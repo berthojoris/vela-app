@@ -5,7 +5,7 @@ import { tauriIpc } from '../lib/tauriIpc';
 export interface Notice {
   id: number;
   message: string;
-  kind: 'error' | 'success';
+  kind: 'error' | 'success' | 'warning';
   title?: string;
   detail?: string;
   meta?: string;
@@ -18,6 +18,7 @@ const TOAST_MS = 6000;
 export const useNoticeStore = create<{
   notices: Notice[];
   report: (context: string, error: unknown) => void;
+  warn: (message: string) => void;
   notify: (notice: Omit<Notice, 'id' | 'kind' | 'message'>) => void;
   dismiss: (id: number) => void;
 }>((set) => ({
@@ -33,6 +34,13 @@ export const useNoticeStore = create<{
       state.notices.some((notice) => notice.message === message && notice.kind === 'error')
         ? state
         : { notices: [...state.notices.slice(-3), { id: ++sequence, message, kind: 'error' }] }
+    );
+  },
+  warn: (message) => {
+    set((state) =>
+      state.notices.some((notice) => notice.message === message && notice.kind === 'warning')
+        ? state
+        : { notices: [...state.notices.slice(-3), { id: ++sequence, message, kind: 'warning' }] }
     );
   },
   notify: ({ title, detail, meta }) => {

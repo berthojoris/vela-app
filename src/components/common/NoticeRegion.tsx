@@ -12,16 +12,17 @@ export const NoticeRegion: React.FC = () => {
     >
       {notices.map((notice) => {
         const isError = notice.kind === 'error';
+        const isWarning = notice.kind === 'warning';
         return (
           <div
             key={notice.id}
             role="alert"
             className={`pointer-events-auto flex items-start gap-3 p-3 border rounded-md bg-orca-card text-orca-text text-sm ${
-              isError ? 'border-orca-rose/40' : 'border-orca-emerald/40'
+              isError ? 'border-orca-rose/40' : isWarning ? 'border-orca-amber/40' : 'border-orca-emerald/40'
             }`}
           >
-            {isError ? (
-              <TriangleAlert className="w-4 h-4 mt-0.5 shrink-0 text-orca-rose" />
+            {isError || isWarning ? (
+              <TriangleAlert className={`w-4 h-4 mt-0.5 shrink-0 ${isError ? 'text-orca-rose' : 'text-orca-amber'}`} />
             ) : (
               <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-orca-emerald" />
             )}
@@ -40,7 +41,7 @@ export const NoticeRegion: React.FC = () => {
             <button
               type="button"
               onClick={() => dismiss(notice.id)}
-              aria-label="Dismiss error"
+              aria-label="Dismiss notice"
               className="p-1 -m-1 rounded hover:bg-orca-hover text-orca-muted hover:text-orca-text"
             >
               <X className="w-4 h-4" />

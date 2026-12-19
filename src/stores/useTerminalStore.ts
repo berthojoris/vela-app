@@ -4,6 +4,7 @@ import { tauriIpc } from '../lib/tauriIpc';
 import { errorMessage } from '../lib/errors';
 import { useNoticeStore } from './useNoticeStore';
 import { formatTabTitle } from '../lib/shellIntegration';
+import { blockOnActiveGitWrite } from '../lib/gitWriteGuard';
 
 interface TerminalState {
   sessions: TerminalSession[];
@@ -109,6 +110,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   },
 
   closeSession: async (id: string) => {
+    if (blockOnActiveGitWrite()) return;
     if (!get().sessions.find((session) => session.id === id)?.exited) {
       await tauriIpc.killTerminal(id);
     }
@@ -138,6 +140,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
   },
 
   closeAllSessions: async () => {
+    if (blockOnActiveGitWrite()) return;
     const targets = get().sessions;
     if (targets.length === 0) return;
 
